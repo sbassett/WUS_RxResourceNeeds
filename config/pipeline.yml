@@ -187,6 +187,12 @@ twigs:
   cache: "data/raw/twigs/twigs_nm_broadcast_burning.csv"
   min_year: 1990
   completed_only: true
+  # TWIGS acres are the polygon area, and the same polygon is often logged more
+  # than once (several years, or as database duplicates).
+  drop_flagged_duplicates: true   # drop records with error = DUPLICATE_DROP
+  dedupe_polygons: true           # one record per named polygon (name + acres)
+  exclude_names:                  # polygons that are not single burns
+    - "COPPERTAN RX 22"           # 114,581 ac, 31 x 29 km planning-area footprint
 
 # Burn-day classification output
 burn_days:

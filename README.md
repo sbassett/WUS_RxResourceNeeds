@@ -27,7 +27,7 @@ Data and method decisions so far:
 - Complexity class cutoffs: recommended and implemented (see [Unit complexity](#unit-complexity)). **Open decision:** with the default `max` rule 73% of treatable acres rate High (mid scenario), so the `two` rule (31% High, 68% Moderate) may be the more useful default.
 
 To do:
-- [x] Unit sizes from real treatable patches, split by landowner (PAD-US 4.1 and BIA tribal boundaries) and WUI, with TWIGS comparison. Each patch pool is split into equal units under the size cap. **Next:** replace equal splitting with a true size *distribution* — TWIGS shows NM burns have a long small-burn tail (median 97 ac) plus large burns (71% of acres in units > 2000 ac) that equal splitting can't reproduce.
+- [x] Unit sizes from real treatable patches, split by landowner (PAD-US 4.1 and BIA tribal boundaries) and WUI, with TWIGS comparison. Each patch pool is split into equal units under the size cap. **Next:** replace equal splitting with a true size *distribution* — TWIGS shows NM burns have a long small-burn tail (median 91 ac; 77% of burns are 441 ac or smaller) plus large burns (60% of acres in units > 2000 ac) that equal splitting can't reproduce. TWIGS acres are polygon area, so the large-unit share is an upper bound.
 - [ ] Split patches by flame length class as well as landowner and WUI (patches now carry acres by flame length class, but are not yet split by it).
 - [x] Fire behavior: rate of spread and flame length under cool, mid and hot prescription conditions, modelled aspatially (Rothermel) and joined to the fuel model map. **Next:** decide the live moisture scenario (above); optionally add a season-dependent version.
 - [x] Unit complexity model: fuel homogeneity, slope variability, flame length, distance to OpenStreetMap roads, WUI and surrounding fuels, with recommended low/medium/high cutoffs. **Next:** choose the combination rule (`max` vs `two`), consider adding aspect, and calibrate against real burn plans.
@@ -44,7 +44,7 @@ To do:
 - [ ] Better NFDRS state-of-weather adjustment than the srad approximation.
 
 **Open questions from the pseudocode**
-- [ ] **Timing mismatch between modelled burn days and observed burns (logged, unresolved).** The burn-day model puts 38% of burn days in Jul-Sep and 33% in Dec-Mar, but 84% of actual Forest Service burned acres in NM fall in Apr-Jun and Oct-Nov (TWIGS). See [Known discrepancies](#known-discrepancies-between-modelled-and-observed-burning). To investigate: whether a monsoon/green-up screen, a snow or fuel-condition screen, or other constraints should be added to the burn-day definition; and whether observed timing mainly reflects staffing and smoke management.
+- [ ] **Timing mismatch between modelled burn days and observed burns (logged, unresolved).** The burn-day model puts 38% of burn days in Jul-Sep and 33% in Dec-Mar, but 81% of actual Forest Service burned acres in NM fall in Apr-Jun and Oct-Nov (TWIGS). See [Known discrepancies](#known-discrepancies-between-modelled-and-observed-burning). To investigate: whether a monsoon/green-up screen, a snow or fuel-condition screen, or other constraints should be added to the burn-day definition; and whether observed timing mainly reflects staffing and smoke management.
 - [ ] Validate predicted burn windows against other observed Rx burns (WildCAD, burn plans), beyond the TWIGS seasonality comparison.
 - [ ] Investigate whether managed wildfire (wildfire managed for resource objectives, e.g. Gila and Aldo Leopold wilderness) competes with planned Rx for the same people and equipment. Questions: does managed-wildfire season overlap the burn windows predicted here; how many resources does it tie up; and how much of the dry-forest fire need (including the ~284k treatable ac in wilderness excluded from this planned-Rx estimate) does it meet?
 - [ ] Extend from the NM pilot to the western US.
@@ -80,7 +80,7 @@ Requires R ≥ 4.3 (built with R 4.6.1 on Windows) and internet access for first
 1. Restore packages: `renv::restore()`
 2. LANDFIRE's LFPS v2 API requires an email. Add it to your user `.Renviron`: `LANDFIRE_EMAIL=you@example.org`
 3. Build: `targets::tar_make()` (inspect with `targets::tar_visnetwork()`, read results with `targets::tar_read(rx_target)`)
-4. Test: `Rscript tests/run_tests.R` (374 expectations)
+4. Test: `Rscript tests/run_tests.R` (380 expectations)
 
 All settings live in `config/pipeline.yml`. The config is split into per-section targets, so changing `years` doesn't redo the 30 m LANDFIRE processing. First-time downloads can be run in parallel with `Rscript tools/prefetch_landfire.R fuels 1 2` (and `fuels 2 2`, `evt`, `bps`) and `Rscript tools/prefetch_gridmet.R 1979 2025` after `bbox`/`lf_tiles` are built.
 
@@ -210,8 +210,8 @@ The Rothermel rate of spread for grass, grass-shrub and shrub fuel models depend
 (Values from Scott & Burgan 2005, as reproduced in the [IFTDSS fuel moisture tables](https://iftdss.firenet.gov/firenetHelp/help/pageHelp/content/00-concepts/fuelmoisturetables.htm).)
 
 1. **No published convention.** A search of NWCG guidance (PMS 437), the IFTDSS tables and the Scott & Burgan report found no rule naming L1 or L2 as the standard for prescribed fire modeling. The NWCG guide notes only that herbaceous moisture below 120% signals load transfer from live to dead fuel. The closest published analogue found (a 2019 Fire Ecology study of prescribed fire weather windows in the northern Great Plains, which paired prescription windows with the Rothermel model) varied live herbaceous to dead fine fuel ratios by season rather than fixing one scenario. Its full text could not be accessed, so the specific values it used are not known.
-2. **Observed timing of New Mexico burning.** Completed Forest Service broadcast burns in NM from the TWIGS Treatment Index (951 burns, 758,000 acres, 1990-2026) are concentrated in two seasons: April-June holds 50% of burned acres and October-November 34%; December-March holds 10% and July-September (monsoon) only 6%. Burning therefore happens mostly when herbaceous fuels are partly to mostly cured, not green.
-3. **Season-to-scenario reasoning (an assumption, not a cited NM source).** Spring burn windows come with last year's dormant growth plus some green-up, which fits partial curing (L2). Fall windows come after the growing season, which fits mostly cured fuels (L1 to L2). Winter windows fit fully cured fuels (L1). Only the monsoon, with 6% of burned acres, fits green fuels (L4). Weighting these by observed burned acres makes L2 the single scenario closest to the typical condition.
+2. **Observed timing of New Mexico burning.** Completed Forest Service broadcast burns in NM from the TWIGS Treatment Index (905 burns, 508,000 acres, 1990-2026, after the cleaning described under [Known discrepancies](#known-discrepancies-between-modelled-and-observed-burning)) are concentrated in two seasons: April-June holds 54% of burned acres and October-November 27%; December-March holds 10% and July-September (monsoon) only 9%. Burning therefore happens mostly when herbaceous fuels are partly to mostly cured, not green.
+3. **Season-to-scenario reasoning (an assumption, not a cited NM source).** Spring burn windows come with last year's dormant growth plus some green-up, which fits partial curing (L2). Fall windows come after the growing season, which fits mostly cured fuels (L1 to L2). Winter windows fit fully cured fuels (L1). Only the monsoon, with 9% of burned acres, fits green fuels (L4). Weighting these by observed burned acres makes L2 the single scenario closest to the typical condition.
 4. **Sensitivity.** The scenario changes results a lot, so the choice is not neutral. Acre-weighted by each patch's dominant fuel model on flat ground:
 
 | Live scenario | Hot-end rate of spread (chains/hr) | Hot-end flame length (ft) | Mid-point rate of spread (chains/hr) | Mid-point flame length (ft) |
@@ -292,7 +292,7 @@ The full report is in [`docs/report.md`](docs/report.md).
 | Rate of spread, live scenario L2 (area-weighted) | cool 0.8 chains/hr (flames 1.0 ft); hot 53.6 chains/hr (flames 7.5 ft); mid-point about 17 chains/hr (flames about 4.4 ft, by patch modal fuel on flat ground) |
 | Flame length under hot conditions (L2) | 16% of treatable area 0-4 ft, 46% 4-8 ft, 38% > 8 ft; under cool conditions all < 4 ft |
 | Sensitivity of hot-end rate of spread to live moisture | L1 cured 79, L2 54, L3 30, L4 green 10 chains/hr (flames 9, 7.8, 6.0, 3.7 ft); see [Why L2](#why-l2-live-fuel-moisture) |
-| Timing of burn days vs observed burns | mismatch: 38% of modelled burn days in Jul-Sep vs 6% of observed burned acres; 12% in Apr-Jun vs 50%; see [Known discrepancies](#known-discrepancies-between-modelled-and-observed-burning) |
+| Timing of burn days vs observed burns | mismatch: 38% of modelled burn days in Jul-Sep vs 9% of observed burned acres; 12% in Apr-Jun vs 54%; see [Known discrepancies](#known-discrepancies-between-modelled-and-observed-burning) |
 | Units that can host a 441 ac burn unit | 881 (they carry 99.5% of AFN); under the share burn-day rule every unit with treatable area has burn days |
 | Mean annual burn days per unit | median 24 (IQR 18–30), interannual CV median 0.44 |
 | Trend in mean annual burn days | +2.1 days/decade (p = 0.01) |
@@ -321,7 +321,7 @@ Share of treatable-cell days within each threshold (5 sample years): 10-hr FM 37
 
 | Stage | Status | Notes |
 |---|---|---|
-| Scaffolding (renv, targets, testthat) | Implemented | 374 test expectations |
+| Scaffolding (renv, targets, testthat) | Implemented | 380 test expectations |
 | Swain ST1 thresholds → config | Implemented | verified against extracted ST1 |
 | Study area + subfiresheds | Implemented | |
 | gridMET sourcing | Implemented | OPeNDAP via ncdf4 (climateR not needed) |
@@ -342,21 +342,21 @@ Share of treatable-cell days within each threshold (5 sample years): 10-hr FM 37
 
 ## Known discrepancies between modelled and observed burning
 
-**Timing of burn windows (logged 2026-11-05, unresolved).** The modelled burn days do not match when New Mexico Forest Service burns actually happened. Modelled burn days are unit burn days (at least 441 treatable acres in prescription) weighted by each unit's annual need. Observed values are completed TWIGS broadcast burns (951 burns, 758,000 acres, 1990-2026), by burned acres.
+**Timing of burn windows (logged 2026-11-05, unresolved).** The modelled burn days do not match when New Mexico Forest Service burns actually happened. Modelled burn days are unit burn days (at least half of the unit's treatable area in prescription) weighted by each unit's annual need. Observed values are completed TWIGS broadcast burns (905 burns, 508,000 acres, 1990-2026), by burned acres, after the cleaning below.
 
 | Season | Modelled share of burn days | Observed share of burned acres | Observed share of burns (count) |
 |---|---|---|---|
-| Dec-Mar | 33% | 10% | 11% |
-| Apr-Jun | 12% | 50% | 30% |
-| Jul-Sep (monsoon) | 38% | 6% | 31% |
-| Oct-Nov | 17% | 34% | 27% |
+| Dec-Mar | 33% | 10% | 10% |
+| Apr-Jun | 12% | 54% | 29% |
+| Jul-Sep (monsoon) | 38% | 9% | 33% |
+| Oct-Nov | 17% | 27% | 28% |
 
-Month-by-month values: `results/tables/burn_season_modeled_vs_observed_by_month.csv`; figure: `results/figures/burn_season_modeled_vs_observed.png`.
+**TWIGS cleaning.** TWIGS acres are the polygon area, not acres burned, and the same polygon is often logged more than once. Before comparing, the pipeline keeps completed records from 1990 on, drops records the TWIGS `error` field flags as `DUPLICATE_DROP`, counts each named polygon once (same name and acres; unnamed records need the same acres and date), and excludes COPPERTAN RX 22 (114,581 ac, a 31 x 29 km polygon that is almost certainly a planning-area footprint, 2021, Zuni Mountains area; settings under `twigs` in the config). This takes the data from 959 records and 758,000 acres to 905 records and 508,000 acres. An overlay of the 62 polygons over 2,500 ac on NIFC fire perimeters found only 2 inside a wildfire perimeter (White Bull RX 2018 in the Kellar fire, Cloverdale RX 2009 in the Pasco fire), so misclassified wildfires are not what skews the data. The large units are mostly Gila NF burns (Indian Peaks, Area 74, Eckleberger).`r`n`r`nMonth-by-month values: `results/tables/burn_season_modeled_vs_observed_by_month.csv`; figure: `results/figures/burn_season_modeled_vs_observed.png`.
 
 What it means and what it does not:
 - The burn-day definition (Swain et al. ST1 thresholds) is purely weather and fuel moisture. It puts many burn days in the monsoon, when fuel moisture is often in range, and in winter. Actual burning is concentrated in spring and fall.
 - Observed burning also reflects staffing, smoke management, closures, snow and fire-season restrictions, so the observed pattern is not a pure weather-window benchmark. The mismatch is a prompt to look for missing constraints, not proof that the windows are wrong.
-- The count-based shares show a spike of small burns in September (26% of burns but 4% of acres), so acres are the better comparison.
+- The count-based shares show a spike of small burns in September (27% of burns but 6% of acres), so acres are the better comparison.
 - Consequence: the modelled timing of statewide resource demand (the weekly demand curve) will be shifted toward summer and winter relative to real burning. Total annual need (acres per year) is not affected, but the timing of demand and the synchrony between units are.
 - Related: because real burning is mostly in cured-fuel seasons, this mismatch is also part of why the live moisture default is L2 and not L4 (see above).
 

@@ -115,7 +115,7 @@ fetch_twigs_burns <- function(tcfg) {
                                     tcfg$state), reserved = TRUE)
   page <- 1000L; off <- 0L; out <- list()
   repeat {
-    url <- paste0(base, "?where=", where, "&outFields=objectid%2Cacres%2Ctreatment_date",
+    url <- paste0(base, "?where=", where, "&outFields=objectid%2Cacres%2Ctreatment_date%2Cerror",
                   "%2Cagency%2Cstatus%2Cmethod%2Cname&returnGeometry=false",
                   "&orderByFields=objectid&resultOffset=", off,
                   "&resultRecordCount=", page, "&f=json")
@@ -133,13 +133,35 @@ fetch_twigs_burns <- function(tcfg) {
   x
 }
 
-#' Clean TWIGS records: plausible dates, positive acres
-clean_twigs <- function(x, min_year = 1990, max_year = as.integer(format(Sys.Date(), "%Y"))) {
+#' Clean TWIGS records
+#'
+#' Always: plausible dates and positive acres. Optional steps (config `twigs`):
+#' `completed_only` keeps status "Completed"; `drop_flagged` removes records the
+#' TWIGS `error` field marks DUPLICATE_DROP; `dedupe` keeps one record per named
+#' polygon (same name and acres, or for unnamed records same acres and date;
+#' TWIGS acres are the polygon area, so a polygon logged in several years or
+#' twice in the database is counted once); and
+#' `exclude_names` removes named polygons (e.g. a planning-area footprint).
+clean_twigs <- function(x, min_year = 1990, max_year = as.integer(format(Sys.Date(), "%Y")),
+                        completed_only = FALSE, drop_flagged = FALSE, dedupe = FALSE,
+                        exclude_names = NULL) {
   x <- x[!is.na(x$acres) & x$acres > 0 & !is.na(x$year) &
            x$year >= min_year & x$year <= max_year, ]
+  if (completed_only && "status" %in% names(x)) x <- x[x$status %in% "Completed", ]
+  if (drop_flagged && "error" %in% names(x)) {
+    x <- x[!grepl("DUPLICATE_DROP", x$error, fixed = TRUE), ]
+  }
+  if (length(exclude_names) && "name" %in% names(x)) {
+    x <- x[!(toupper(trimws(x$name)) %in% toupper(trimws(exclude_names))), ]
+  }
+  if (dedupe && "name" %in% names(x)) {
+    # unnamed records can only be matched on acres and date
+    key <- ifelse(is.na(x$name), paste("unnamed", round(x$acres, 1), x$date),
+                  paste(x$name, round(x$acres, 1)))
+    x <- x[!duplicated(key), ]
+  }
   x
 }
-
 #' Acre-weighted share by size bin: model (by owner) vs TWIGS
 twigs_size_compare <- function(burn_units, twigs, params, owner = "USFS") {
   lev <- levels(size_bin_labels(1, params$size_bins))

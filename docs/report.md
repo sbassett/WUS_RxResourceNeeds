@@ -11,7 +11,7 @@ output: github_document
 
 Years: **1979–2025**. Units: **3157** Fireshed Registry subfiresheds intersecting NM. Thresholds: Swain et al. 2023 ST1, forest plans. Unit burn day: rx_share ≥ 0.5.
 
-Generated 2026-12-07 10:31.
+Generated 2026-12-07 11:59.
 
 ## Thresholds applied
 

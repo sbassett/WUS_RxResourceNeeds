@@ -192,10 +192,12 @@ list(
              format = "parquet"),
   tar_target(unit_sizes, unit_size_distribution(burn_units)),
   tar_target(twigs_raw, fetch_twigs_burns(cfg_twigs)),
-  tar_target(twigs, {
-    x <- clean_twigs(twigs_raw, cfg_twigs$min_year)
-    if (isTRUE(cfg_twigs$completed_only)) x <- x[x$status %in% "Completed", ]
-    x }),
+  tar_target(twigs,
+             clean_twigs(twigs_raw, cfg_twigs$min_year,
+                         completed_only = isTRUE(cfg_twigs$completed_only),
+                         drop_flagged = isTRUE(cfg_twigs$drop_flagged_duplicates),
+                         dedupe = isTRUE(cfg_twigs$dedupe_polygons),
+                         exclude_names = unlist(cfg_twigs$exclude_names))),
   tar_target(size_compare, twigs_size_compare(burn_units, twigs, params, "USFS")),
 
   # ---- burn-day classification --------------------------------------------

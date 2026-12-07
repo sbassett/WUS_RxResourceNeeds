@@ -110,4 +110,17 @@ test_that("twigs cleaning drops impossible dates and non-positive acres", {
   y <- clean_twigs(x, min_year = 1990, max_year = 2026)
   expect_equal(nrow(y), 2)                    # 100 (2010) and 75 (2005)
   expect_equal(sort(y$acres), c(75, 100))
+  # optional steps
+  z <- data.frame(name = c("A", "A", "B", "COPPERTAN RX 22", NA, NA, "C"),
+                  acres = c(100, 100, 200, 5000, 50, 50, 300),
+                  year = 2010, date = as.Date("2010-05-01") + c(0, 0, 0, 0, 0, 1, 0),
+                  status = c(rep("Completed", 6), "Planned"),
+                  error = c(NA, "DUPLICATE_DROP", NA, NA, NA, NA, NA), stringsAsFactors = FALSE)
+  expect_equal(nrow(clean_twigs(z, 1990, 2026)), 7)                       # nothing optional by default
+  expect_equal(nrow(clean_twigs(z, 1990, 2026, completed_only = TRUE)), 6)
+  expect_equal(nrow(clean_twigs(z, 1990, 2026, drop_flagged = TRUE)), 6)
+  expect_equal(nrow(clean_twigs(z, 1990, 2026, dedupe = TRUE)), 6)        # second A removed; unnamed differ by date
+  expect_false("COPPERTAN RX 22" %in% clean_twigs(z, 1990, 2026, exclude_names = "coppertan rx 22")$name)
+  all4 <- clean_twigs(z, 1990, 2026, TRUE, TRUE, TRUE, "COPPERTAN RX 22")
+  expect_equal(sort(all4$acres), c(50, 50, 100, 200))
 })
