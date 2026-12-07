@@ -27,13 +27,27 @@ size_bin_labels <- function(unit_ac, size_bins) {
   factor(lab, levels = lev)
 }
 
+#' Complexity class shares (low, medium, high) of one pool of each patch
+#'
+#' Uses the patch's acres by complexity class for the chosen combination
+#' (e.g. "mid_max") and pool ("w" WUI, "n" non-WUI). NA where the pool has
+#' no rated area.
+pool_complexity_shares <- function(patches, combo, pool) {
+  cols <- sprintf("ac_cx_%s_%s_%d", combo, pool, 1:3)
+  if (!all(cols %in% names(patches))) stop("patches lack complexity columns for ", combo)
+  a <- as.matrix(patches[cols]); tot <- rowSums(a)
+  s <- a / ifelse(tot > 0, tot, NA_real_)
+  colnames(s) <- c("cx_low", "cx_medium", "cx_high")
+  as.data.frame(s)
+}
+
 #' Burn-unit pools per patch
 #'
 #' @param patches from build_patches()
 #' @param params downstream params (unit_size, size_bins)
 #' @return data.frame(project_id, patch_id, owner, owner_group, wui, n_units,
 #'   unit_ac, area_ac, afn_ac, below_min, size_bin)
-build_burn_units <- function(patches, params) {
+build_burn_units <- function(patches, params, combo = NULL) {
   us <- params$unit_size
   split_nonwui <- if (is.null(us$nonwui_split_ac)) us$nonwui_max else us$nonwui_split_ac
   wui_ac <- pmin(patches$wui_ac, patches$area_ac)
@@ -51,6 +65,7 @@ build_burn_units <- function(patches, params) {
                     wui = wui, n_units = s$n_units, unit_ac = s$unit_ac,
                     area_ac = area, afn_ac = afn)
     if (length(carry)) d <- cbind(d, patches[carry])
+    if (!is.null(combo)) d <- cbind(d, pool_complexity_shares(patches, combo, if (wui) "w" else "n"))
     d[keep, ]
   }
   x <- rbind(mk(wui_ac, afn_w, TRUE, us$wui_max),

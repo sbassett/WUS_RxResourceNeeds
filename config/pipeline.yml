@@ -117,6 +117,13 @@ landowner:
   simplify_m: 15             # server-side generalisation (about half a 30 m pixel)
   cache_dir: "data/raw/padus"
   out_dir: "data/processed/landowner"
+  # Tribal land: BIA AIAN Land Area Representations (official BIA boundaries of
+  # reservations and trust / restricted-fee land). PAD-US Fee has almost no tribal
+  # land, so this layer is painted under the Fee parcels (Fee wins overlaps).
+  bia:
+    url: "https://biamaps.geoplatform.gov/server/rest/services/DivLTR/BIA_AIAN_National_LAR/FeatureServer/0"
+    simplify_m: 15
+    cache_dir: "data/raw/bia"
 
 # Rate of spread / flame length under prescription conditions (Rothermel 1972
 # via the `Rothermel` package, Scott & Burgan 2005 fuel models). Computed once
@@ -125,7 +132,9 @@ landowner:
 # burn-day thresholds: cool = wettest fuels and lowest wind, hot = driest
 # fuels and highest wind, mid = midpoints.
 fire_behavior:
-  slopes_pct: [0, 5, 10, 15, 20, 25]   # treatable area is limited to <= 25 % slope
+  # Treatable area is limited to <= 25 % slope; the steeper bins let the
+  # complexity model rate the (untreatable) steep terrain around burn units.
+  slopes_pct: [0, 5, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100]
   # Live fuel moisture scenarios (Scott & Burgan 2005): herbaceous / woody (%).
   # This choice dominates grass, grass-shrub and shrub fuel models (see README).
   live_scenarios:
@@ -140,6 +149,35 @@ fire_behavior:
   # winter, L4 only the monsoon.
   live_default: "L2"
   out_dir: "data/processed/fire_behavior"
+
+# Burn unit complexity model (NWCG PMS 424 logic: elements rated low /
+# moderate / high, overall set by the highest element). Metrics are computed on
+# blocks of block_cells x 30 m (68 -> 2,040 m, ~1,000 ac, about burn unit size).
+complexity:
+  block_cells: 68
+  road_cell_m: 120            # resolution of the distance-to-road raster
+  scenario: "mid"             # intensity scenario feeding the unit table: mid or hot
+  rule: "max"                 # "max" = highest element (NWCG); "two" = High needs >= 2 High
+  out_dir: "data/processed/complexity"
+  osm:
+    # Geofabrik state extracts (slugs); add states to extend westward
+    states: ["new-mexico", "arizona", "colorado", "texas", "oklahoma"]
+    url_template: "https://download.geofabrik.de/north-america/us/%s-latest-free.shp.zip"
+    cache_dir: "data/raw/osm"
+    # non-vehicle classes dropped; unpaved "track" classes are KEPT because most
+    # forest roads are mapped as tracks (median distance to a road is 367 m with
+    # tracks, 844 m without)
+    exclude_fclass: ["path", "footway", "bridleway", "cycleway", "steps", "pedestrian"]
+  # Rating cutoffs: value <= first break -> Low, <= second -> Moderate, else High
+  # (except fuel_dominant_share, where larger values mean lower complexity).
+  cutoffs:
+    fuel_dominant_share: [0.50, 0.75]   # <0.5 High, 0.5-0.75 Moderate, >=0.75 Low
+    slope_sd_pct: [8, 12]               # ~NM tertiles of block slope SD (7.7, 12.0)
+    flame_ft: [4, 8]                    # hand line / equipment limits
+    road_dist_m: [400, 1000]            # mean distance to nearest road in the block
+    wui_direct_share: 0.05              # >= -> High (direct/indirect exposure)
+    wui_transmission_share: 0.25        # >= -> Moderate (transmission zone)
+    escape_share_gt8ft: [0.10, 0.30]    # share of surrounding burnable area, flames > 8 ft
 
 # Past burns for comparison: TWIGS Treatment Index (attributes only).
 # New Mexico broadcast burning records are Forest Service only.
@@ -157,12 +195,13 @@ burn_days:
 # Project-area rollup
 rollup:
   # Unit burn-day rule:
-  #   "acres" (default): burn day when in-Rx treatable acres >= burn_day_acres,
+  #   "share" (default): burn day when rx_share >= burn_day_share, i.e. most of
+  #           the unit's treatable area is in prescription.
+  #   "acres": burn day when in-Rx treatable acres >= burn_day_acres,
   #           i.e. enough area in prescription to burn one minimum-size unit
   #           (441 ac, USFS burn-plan reporting; see downstream unit_size).
-  #   "share": burn day when rx_share >= burn_day_share.
   # Units with < burn_day_acres of treatable area can never have a burn day.
-  burn_day_rule: "acres"
+  burn_day_rule: "share"
   burn_day_acres: 441
   burn_day_share: 0.5        # used only when burn_day_rule = "share"
   out: "data/processed/rx_share_daily.parquet"

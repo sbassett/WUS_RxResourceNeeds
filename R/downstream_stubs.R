@@ -5,24 +5,34 @@
 #' Unit size x complexity distribution of annual Rx acres
 #'
 #' Annual need (AFN) is distributed by the real size distribution of burn
-#' units from treatable patches (see R/units.R), by owner group and WUI.
-#' Complexity is a PLACEHOLDER: the same complexity_share applies to every
-#' size bin until the complexity model replaces it.
+#' units from treatable patches (see R/units.R), by owner group and WUI, and
+#' split by complexity class using each unit's own complexity shares from the
+#' complexity model (columns cx_low, cx_medium, cx_high). Units without those
+#' columns, or without rated area, fall back to the placeholder
+#' `complexity_share` in the downstream params.
 #'
 #' Schema: project_id, owner_group, wui (lgl), complexity, size_bin, unit_ac,
 #' acres (annual acres of need), n_units (unit-burns per year)
 unit_size_complexity <- function(burn_units, params) {
-  cs <- unlist(params$complexity_share)
+  cs <- unlist(params$complexity_share)[c("low", "medium", "high")]
   bu <- burn_units[!is.na(burn_units$afn_ac) & burn_units$afn_ac > 0, ]
+  n <- nrow(bu)
+  S <- if (all(c("cx_low", "cx_medium", "cx_high") %in% names(bu))) {
+    as.matrix(bu[c("cx_low", "cx_medium", "cx_high")])
+  } else matrix(NA_real_, n, 3)
+  bad <- !is.finite(rowSums(S))
+  if (any(bad)) S[bad, ] <- matrix(rep(cs, each = sum(bad)), ncol = 3)
   bu$w <- bu$afn_ac * bu$unit_ac           # for acre-weighted mean unit size
-  g <- stats::aggregate(cbind(afn_ac, w) ~ project_id + owner_group + wui + size_bin,
-                        bu, sum)
+  bu$a_low <- bu$afn_ac * S[, 1]; bu$a_med <- bu$afn_ac * S[, 2]; bu$a_high <- bu$afn_ac * S[, 3]
+  g <- stats::aggregate(cbind(afn_ac, w, a_low, a_med, a_high) ~
+                          project_id + owner_group + wui + size_bin, bu, sum)
   g$unit_ac <- g$w / g$afn_ac
   g$size_bin <- as.character(g$size_bin)
-  rows <- lapply(names(cs), function(cx) {
+  acres <- list(low = g$a_low, medium = g$a_med, high = g$a_high)
+  rows <- lapply(names(acres), function(cx) {
     data.frame(project_id = g$project_id, owner_group = g$owner_group, wui = g$wui,
                complexity = cx, size_bin = g$size_bin, unit_ac = g$unit_ac,
-               acres = g$afn_ac * cs[[cx]], n_units = g$afn_ac * cs[[cx]] / g$unit_ac,
+               acres = acres[[cx]], n_units = acres[[cx]] / g$unit_ac,
                stringsAsFactors = FALSE)
   })
   out <- do.call(rbind, rows)

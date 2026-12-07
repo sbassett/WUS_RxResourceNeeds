@@ -38,6 +38,21 @@ test_that("rasterize_owner fills gaps with Private and lets inholdings win", {
   expect_true(owner_private_code %in% terra::values(r2)[, 1])
 })
 
+test_that("tribal land is painted under Fee parcels", {
+  ref <- terra::rast(nrows = 10, ncols = 10, xmin = 0, xmax = 300, ymin = 0, ymax = 300,
+                     crs = "EPSG:5070")
+  box <- function(x0, y0, x1, y1) sf::st_polygon(list(rbind(c(x0, y0), c(x1, y0), c(x1, y1), c(x0, y1), c(x0, y0))))
+  tribal <- sf::st_sf(owner = "Tribal", geom = sf::st_sfc(box(0, 0, 150, 300), crs = 5070))
+  # a Fee parcel larger than the tribal polygon, overlapping it, must win there
+  fee <- sf::st_sf(owner = "USFS", geom = sf::st_sfc(box(0, 0, 300, 90), crs = 5070))
+  r <- rasterize_owner(fee, ref, tribal = tribal)
+  m <- matrix(terra::values(r)[, 1], 10, 10, byrow = TRUE)
+  expect_equal(m[10, 1], owner_code("USFS"))       # bottom-left: Fee over tribal
+  expect_equal(m[1, 1], owner_code("Tribal"))      # top-left: tribal only
+  expect_equal(m[1, 10], owner_private_code)       # top-right: neither
+  expect_false(anyNA(m))
+})
+
 test_that("split_pool makes fewest units under the cap", {
   s <- split_pool(c(0, 300, 441, 900, 2000, 2001), 2000)
   expect_equal(s$n_units, c(0, 1, 1, 1, 1, 2))

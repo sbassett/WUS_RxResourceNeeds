@@ -321,3 +321,36 @@ fig_burn_season <- function(cmp, out_dir) {
     ggplot2::theme_minimal() + ggplot2::theme(legend.position = "bottom")
   save_fig(p, file.path(out_dir, "burn_season_modeled_vs_observed.png"), 9.5, 4.8)
 }
+
+#' Block complexity map (overall rating, configured scenario and rule) and the
+#' share of treatable acres in each class for all four scenario x rule combinations
+fig_complexity <- function(ratings_file, metrics_file, projects, class_acres, combo, state, out_dir) {
+  ensure_dir(out_dir)
+  r <- terra::rast(ratings_file)[[paste0("cx_", combo)]]
+  # blocks with no treatable land carry no meaningful rating
+  tcov <- terra::rast(metrics_file)[["treat_cells"]]
+  terra::values(tcov) <- terra::values(tcov)[, 1] * project_block_cover(projects, metrics_file)
+  keep <- terra::values(tcov)[, 1] > 0
+  keep[is.na(keep)] <- FALSE
+  v <- terra::values(r)[, 1]; v[!keep] <- NA
+  terra::values(r) <- v
+  f1 <- file.path(out_dir, "complexity_map.png")
+  grDevices::png(f1, width = 1400, height = 1400, res = 150)
+  terra::plot(r, type = "classes", levels = c("low", "medium", "high"),
+              col = c("#4daf4a", "#ffcc00", "#e41a1c"),
+              main = sprintf("Burn unit complexity (%s)", gsub("_", ", ", combo)))
+  terra::plot(terra::vect(state), add = TRUE, border = "grey30")
+  grDevices::dev.off()
+  s <- stats::aggregate(acres ~ combo + complexity, class_acres, sum)
+  s$share <- s$acres / stats::ave(s$acres, s$combo, FUN = sum)
+  s$complexity <- factor(s$complexity, levels = c("low", "medium", "high"))
+  p <- ggplot2::ggplot(s, ggplot2::aes(combo, share, fill = complexity)) +
+    ggplot2::geom_col() +
+    ggplot2::scale_fill_manual(values = c(low = "#4daf4a", medium = "#ffcc00", high = "#e41a1c")) +
+    ggplot2::labs(x = NULL, y = "share of treatable acres", fill = NULL,
+                  title = "Complexity class shares by scenario and rule") +
+    ggplot2::theme_minimal()
+  f2 <- file.path(out_dir, "complexity_shares.png")
+  ggplot2::ggsave(f2, p, width = 7, height = 4.5, dpi = 150)
+  c(f1, f2)
+}

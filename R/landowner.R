@@ -110,13 +110,74 @@ padus_fee_file <- function(bbox, lcfg, crs = 5070) {
   f
 }
 
+#' BIA American Indian and Alaska Native Land Area Representations (AIAN-LAR)
+#' for a lon/lat bbox: the BIA's own boundaries of reservations and trust or
+#' restricted-fee lands. Returns an sf object in `crs` with owner = "Tribal".
+fetch_bia_lar <- function(bbox, bcfg, crs = 5070) {
+  base <- paste0(sub("/$", "", bcfg$url), "/query")
+  geom <- paste(bbox, collapse = "%2C")
+  page <- 1000L
+  out <- list(); off <- 0L
+  repeat {
+    url <- paste0(base, "?where=1%3D1&geometry=", geom,
+                  "&geometryType=esriGeometryEnvelope&inSR=4326",
+                  "&spatialRel=esriSpatialRelIntersects",
+                  "&outFields=LARID%2CLARNAME%2CCLASSIFICATION%2CGISACRES",
+                  "&outSR=", crs, "&maxAllowableOffset=", bcfg$simplify_m,
+                  "&orderByFields=OBJECTID&resultOffset=", off,
+                  "&resultRecordCount=", page, "&f=geojson")
+    raw <- with_retry(function() {
+      old <- options(timeout = 900); on.exit(options(old))
+      paste(readLines(url, warn = FALSE, encoding = "UTF-8"), collapse = "")
+    })
+    x <- sf::read_sf(raw)
+    if (nrow(x) == 0) break
+    out[[length(out) + 1]] <- x
+    if (nrow(x) < page) break
+    off <- off + page
+  }
+  if (!length(out)) {
+    return(sf::st_sf(LARNAME = character(), owner = character(),
+                     geometry = sf::st_sfc(crs = crs)))
+  }
+  x <- do.call(rbind, out)
+  x <- sf::st_set_crs(x, crs)
+  x <- sf::st_make_valid(x)
+  x <- polygons_only(x)
+  x$owner <- "Tribal"
+  x
+}
+
+#' Cache the BIA LAR polygons as a GeoPackage; returns the path
+bia_lar_file <- function(bbox, bcfg, crs = 5070) {
+  ensure_dir(bcfg$cache_dir)
+  f <- file.path(bcfg$cache_dir, sprintf("bia_lar_%s.gpkg",
+                                         substr(rlang::hash(round(bbox, 3)), 1, 8)))
+  if (file.exists(f)) return(f)
+  x <- fetch_bia_lar(bbox, bcfg, crs)
+  sf::st_write(x, f, layer = "lar", quiet = TRUE, delete_dsn = TRUE)
+  f
+}
+
 #' Rasterize owner codes onto `ref`; unmapped cells become Private.
-#' Larger parcels are painted first so small inholdings win overlaps.
-rasterize_owner <- function(fee, ref, filename = "") {
+#'
+#' Order of painting: (1) Private background, (2) tribal land (BIA LAR) if
+#' given, (3) PAD-US Fee parcels on top, larger parcels first so small
+#' inholdings win. Fee parcels override tribal land because the LAR is an
+#' external boundary that can include non-trust parcels.
+rasterize_owner <- function(fee, ref, filename = "", tribal = NULL) {
   fee <- polygons_only(fee)
   fee <- fee[order(-as.numeric(sf::st_area(fee))), ]
-  fee$code <- owner_code(fee$owner)
-  v <- terra::vect(fee)
+  parts <- list()
+  if (!is.null(tribal) && nrow(tribal) > 0) {
+    tribal <- polygons_only(tribal)
+    parts[[1]] <- sf::st_sf(code = rep(owner_code("Tribal"), nrow(tribal)),
+                            geometry = sf::st_geometry(tribal))
+  }
+  parts[[length(parts) + 1]] <- sf::st_sf(code = owner_code(fee$owner),
+                                          geometry = sf::st_geometry(fee))
+  # terra paints polygons in order, so later (Fee) polygons overwrite earlier (tribal)
+  v <- terra::vect(do.call(rbind, parts))
   r <- terra::rasterize(v, ref, field = "code", background = owner_private_code,
                         wopt = list(datatype = "INT1U"))
   if (nzchar(filename)) {

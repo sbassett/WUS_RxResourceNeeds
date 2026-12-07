@@ -27,9 +27,10 @@ inv_mfri_table <- function(bps_attr) {
 #' inproj (TRUE inside the subfireshed), owner (owner code), wui (0/1),
 #' inv (1/MFRI or NA). `nr`/`nc` give the window shape for connectivity.
 #' `attrs` optionally holds fire behavior vectors (ros_cool, ros_hot,
-#' fl_cool, fl_hot, fbfm) used to add per-patch summaries.
+#' fl_cool, fl_hot, fbfm) used to add per-patch summaries. cx optionally holds
+#' a matrix of complexity ratings (cells x combos, see patch_complexity()).
 #' Returns data.frame(owner_code, cells, wui_cells, inv_sum[, fire behavior]).
-window_patches <- function(treat, inproj, owner, wui, inv, nr, nc, attrs = NULL) {
+window_patches <- function(treat, inproj, owner, wui, inv, nr, nc, attrs = NULL, cx = NULL) {
   sel <- !is.na(treat) & treat == 1 & inproj & !is.na(owner)
   if (!any(sel)) return(NULL)
   # WUI and need only count on selected (in-patch, treatable, owned) cells
@@ -49,6 +50,7 @@ window_patches <- function(treat, inproj, owner, wui, inv, nr, nc, attrs = NULL)
       wui_cells = as.vector(rowsum(wui_sel[ok], ids)),
       inv_sum  = as.vector(rowsum(inv_sel[ok], ids)))
     if (!is.null(attrs)) agg <- cbind(agg, patch_fire_behavior(attrs, ok, ids))
+    if (!is.null(cx)) agg <- cbind(agg, patch_complexity(cx, wui, ok, ids))
     rows[[length(rows) + 1]] <- agg
   }
   if (!length(rows)) return(NULL)
@@ -99,13 +101,14 @@ patch_fire_behavior <- function(attrs, ok, ids) {
 #'   wui_ac, afn_ac[, ros_*, flame_*, ac_fl_*, modal_fbfm, burnable_share])
 build_patches <- function(projects, treat_file, owner_file, wui_file, bps_vrt,
                           bps_attr, fb_file = NULL, fuels_vrt = NULL, fbfm_layer = 1L,
-                          progress_every = 100) {
+                          cx_file = NULL, progress_every = 100) {
   treat <- terra::rast(treat_file)
   owner <- terra::rast(owner_file)
   wui <- terra::rast(wui_file)
   bps <- terra::rast(bps_vrt)
   fb <- if (!is.null(fb_file)) terra::rast(fb_file) else NULL
   fbfm <- if (!is.null(fb_file)) terra::rast(fuels_vrt)[[fbfm_layer]] else NULL
+  cxr <- if (!is.null(cx_file)) terra::rast(cx_file) else NULL
   inv_tab <- inv_mfri_table(bps_attr)
   pa <- pixel_acres(terra::res(treat)[1])
   out <- vector("list", nrow(projects))
@@ -134,7 +137,13 @@ build_patches <- function(projects, treat_file, owner_file, wui_file, bps_vrt,
                     fl_hot = fv[, 4],
                     fbfm = terra::values(terra::crop(fbfm, e, snap = "out"))[, 1])
     }
-    wp <- window_patches(tv, inproj, o, w, inv, terra::nrow(t), terra::ncol(t), attrs)
+    cxm <- NULL
+    if (!is.null(cxr)) {
+      cw <- terra::resample(terra::crop(cxr, e, snap = "out"), t, method = "near")
+      cxm <- terra::values(cw[[paste0("cx_", complexity_combos)]])
+      colnames(cxm) <- paste0("cx_", complexity_combos)
+    }
+    wp <- window_patches(tv, inproj, o, w, inv, terra::nrow(t), terra::ncol(t), attrs, cxm)
     if (is.null(wp)) next
     wp$project_id <- pj$project_id
     out[[i]] <- wp
@@ -155,6 +164,12 @@ build_patches <- function(projects, treat_file, owner_file, wui_file, bps_vrt,
     }
     keep <- c(keep, "ros_cool_chhr", "ros_hot_chhr", "flame_cool_ft", "flame_hot_ft",
               "burnable_share", "modal_fbfm", grep("^ac_fl_", names(x), value = TRUE))
+  }
+  if (!is.null(cxr)) {
+    for (cn in grep("^cells_cx_", names(x), value = TRUE)) {
+      x[[sub("^cells_", "ac_", cn)]] <- x[[cn]] * pa
+    }
+    keep <- c(keep, grep("^ac_cx_", names(x), value = TRUE))
   }
   x[, keep]
 }

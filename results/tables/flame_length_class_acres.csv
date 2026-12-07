@@ -5,15 +5,21 @@
 "Federal","hot","0-4 ft",466091.109523817
 "Federal","hot","4-8 ft",1378576.92927277
 "Federal","hot","> 8 ft",1000540.61161841
-"Private/Other","cool","0-4 ft",2363192.51334554
-"Private/Other","cool","4-8 ft",1.33436905992269
+"Private/Other","cool","0-4 ft",1413669.27878484
+"Private/Other","cool","4-8 ft",1.11197421660224
 "Private/Other","cool","> 8 ft",0
-"Private/Other","hot","0-4 ft",361393.399554476
-"Private/Other","hot","4-8 ft",998136.968151806
-"Private/Other","hot","> 8 ft",1003663.48000832
+"Private/Other","hot","0-4 ft",266306.482739228
+"Private/Other","hot","4-8 ft",545478.507164544
+"Private/Other","hot","> 8 ft",601885.400855283
 "State/Local","cool","0-4 ft",205542.429278155
 "State/Local","cool","4-8 ft",0
 "State/Local","cool","> 8 ft",0
 "State/Local","hot","0-4 ft",40970.0228261797
 "State/Local","hot","4-8 ft",94642.5719182935
 "State/Local","hot","> 8 ft",69929.8345336819
+"Tribal","cool","0-4 ft",949523.234560702
+"Tribal","cool","4-8 ft",0.222394843320449
+"Tribal","cool","> 8 ft",0
+"Tribal","hot","0-4 ft",95086.9168152478
+"Tribal","hot","4-8 ft",452658.460987262
+"Tribal","hot","> 8 ft",401778.079153036

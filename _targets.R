@@ -39,6 +39,7 @@ list(
   tar_target(cfg_landowner, cfg$landowner),
   tar_target(cfg_twigs, cfg$twigs),
   tar_target(cfg_fire_behavior, cfg$fire_behavior),
+  tar_target(cfg_complexity, cfg$complexity),
   tar_target(st1_file, "config/swain2023_ST1.csv", format = "file"),
   tar_target(thr_file, "config/burn_thresholds.yml", format = "file"),
   tar_target(thresholds, load_thresholds(thr_file, cfg_thresholds$plan_set)),
@@ -123,11 +124,14 @@ list(
   # ---- landowner, patches, burn units ------------------------------------------
   tar_target(padus_fee_file_path, padus_fee_file(bbox, cfg_landowner, cfg_crs),
              format = "file"),
+  tar_target(bia_lar_path,
+             bia_lar_file(bbox, cfg_landowner$bia, cfg_crs), format = "file"),
   tar_target(landowner_file,
              { fee <- sf::st_read(padus_fee_file_path, quiet = TRUE)
+               tribal <- sf::st_read(bia_lar_path, quiet = TRUE)
                ensure_dir(cfg_landowner$out_dir)
                f <- file.path(cfg_landowner$out_dir, "landowner_30m.tif")
-               rasterize_owner(fee, terra::rast(treatable_30m_file), f)
+               rasterize_owner(fee, terra::rast(treatable_30m_file), f, tribal = tribal)
                f },
              format = "file"),
   tar_target(wui_30m_file,
@@ -143,16 +147,48 @@ list(
                                      cfg_fire_behavior,
                                      file.path(cfg_fire_behavior$out_dir, "rx_fire_behavior_30m.tif")),
              format = "file"),
+  # burn unit complexity (NWCG PMS 424 elements on ~2 km blocks)
+  tar_target(osm_roads_path, osm_roads_file(bbox, cfg_complexity$osm, cfg_crs),
+             format = "file"),
+  tar_target(road_dist_file,
+             build_road_distance(osm_roads_path, treatable_30m_file, cfg_complexity,
+                                 file.path(cfg_complexity$out_dir, "road_distance_120m.tif")),
+             format = "file"),
+  tar_target(wui_class_file,
+             build_wui_class_raster(cfg_target_area$wui, treatable_30m_file,
+                                    file.path(cfg_complexity$out_dir, "wui_class_30m.tif"),
+                                    file.path(cfg_complexity$out_dir, "tmp")),
+             format = "file"),
+  tar_target(flame_all_file,
+             rx_flame_all_raster(fuels_vrt, fuels_bands, fb_lookup, cfg_fire_behavior,
+                                 file.path(cfg_complexity$out_dir, "flame_all_30m.tif")),
+             format = "file"),
+  tar_target(cx_metrics_file,
+             complexity_metrics(fuels_vrt, fuels_bands, waf_table$code[waf_table$burnable],
+                                treatable_30m_file, wui_class_file, flame_all_file,
+                                road_dist_file, cfg_complexity,
+                                file.path(cfg_complexity$out_dir, "complexity_metrics.tif")),
+             format = "file"),
+  tar_target(cx_ratings_file,
+             complexity_ratings(cx_metrics_file, cfg_complexity,
+                                file.path(cfg_complexity$out_dir, "complexity_ratings.tif")),
+             format = "file"),
+  tar_target(cx_element_summary, complexity_element_summary(cx_metrics_file, cx_ratings_file, projects)),
+  tar_target(cx_quantiles, complexity_metric_quantiles(cx_metrics_file)),
+
   tar_target(patches,
              build_patches(projects[projects$project_id %in%
                                       project_stats$project_id[project_stats$treatable_ac > 0], ],
                            treatable_30m_file, landowner_file, wui_30m_file,
                            bps_vrt, bps_attr, fb_file = fb_raster_file,
-                           fuels_vrt = fuels_vrt, fbfm_layer = match("fbfm40", fuels_bands)),
+                           fuels_vrt = fuels_vrt, fbfm_layer = match("fbfm40", fuels_bands),
+                           cx_file = cx_ratings_file),
              format = "parquet"),
   tar_target(flame_classes, flame_class_summary(patches)),
   tar_target(patch_check, check_patches(patches, project_stats)),
-  tar_target(burn_units, { force(patch_check); build_burn_units(patches, params) },
+  tar_target(cx_combo, paste(cfg_complexity$scenario, cfg_complexity$rule, sep = "_")),
+  tar_target(cx_class_acres, complexity_class_acres(patches)),
+  tar_target(burn_units, { force(patch_check); build_burn_units(patches, params, combo = cx_combo) },
              format = "parquet"),
   tar_target(unit_sizes, unit_size_distribution(burn_units)),
   tar_target(twigs_raw, fetch_twigs_burns(cfg_twigs)),
@@ -222,6 +258,9 @@ list(
       write_table_csv(size_compare, d, "unit_size_vs_twigs_usfs.csv"),
       write_table_csv(fb_lookup, d, "rate_of_spread_lookup.csv"),
       write_table_csv(flame_classes, d, "flame_length_class_acres.csv"),
+      write_table_csv(cx_element_summary, d, "complexity_element_ratings.csv"),
+      write_table_csv(cx_quantiles, d, "complexity_metric_quantiles.csv"),
+      write_table_csv(cx_class_acres, d, "complexity_class_acres.csv"),
       write_table_csv(season_compare, d, "burn_season_modeled_vs_observed_by_month.csv"),
       write_table_csv(season_summary, d, "burn_season_modeled_vs_observed_by_season.csv"))
   }, format = "file"),
@@ -265,7 +304,8 @@ list(
       fig_fb_live_sensitivity(fb_lookup, o),
       fig_ros_choropleth(projects, patches, o),
       fig_flame_classes(flame_classes, o),
-      fig_burn_season(season_compare, o))
+      fig_burn_season(season_compare, o),
+      fig_complexity(cx_ratings_file, cx_metrics_file, projects, cx_class_acres, cx_combo, state, o))
   }, format = "file"),
 
   # ---- report ----------------------------------------------------------------

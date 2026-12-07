@@ -11,7 +11,7 @@ Modeling the resources (personnel, quals, and equipment) needed to restore low-i
 - [x] Spot-check the 13 treatable BPS classes and the excluded forest classes in `config/treatable_bps.csv` (e.g. aspen and mesic mixed conifer, whose FRG varies by map zone).
 - [x] Use Swain ST1 Forest Plans thresholds for now (`thresholds.plan_set: forest`). Possible later refinements: sensitivity runs with `all`/`nonforest`, vegetation-dependent thresholds (forest bounds on tree pixels, non-forest on current shrub/grass), or NM-only medians from Swain's burn-plan repository.
 - [x] Mid-flame wind follows Swain et al. 2023 exactly (daily-mean 10 m wind × 1.5 × 0.4; `wind.method: swain`). Andrews WAFs remain available as `wind.method: andrews`.
-- [x] Unit burn day = at least 441 treatable acres in prescription (one minimum-size burn unit; `rollup.burn_day_rule: acres`). The share rule remains available as `burn_day_rule: share`.
+- [x] Unit burn day = at least half of the unit's treatable area in prescription (`rollup.burn_day_rule: share`, `burn_day_share: 0.5`). This replaced an earlier rule of at least 441 treatable acres in prescription (`burn_day_rule: acres`, still available), which let units with large treatable area burn on days when only a small share of them was in prescription and gave units with < 441 treatable acres no burn days at all.
 
 **Add missing data layers**
 - [x] Exclude designated wilderness from planned Rx (wilderness.net NWPS boundaries, Nov 2024; `target_area.wilderness`).
@@ -21,16 +21,16 @@ Modeling the resources (personnel, quals, and equipment) needed to restore low-i
 **Calibrate downstream stages** (placeholders in `config/downstream_params.yml`)
 
 Data and method decisions so far:
-- Landowner: PAD-US 4.1 (USGS), chosen so the same layer scales to the western US. PAD-US has no explicit private class, so private land is derived as the area not covered by PAD-US Fee (ownership) polygons, plus any Fee polygons with a private or nonprofit owner type. The BLM surface management agency layer for New Mexico is the fallback if the derived class proves unreliable.
+- Landowner: PAD-US 4.1 (USGS), chosen so the same layer scales to the western US, plus BIA tribal boundaries. PAD-US has no explicit private class, so private land is derived as the area not covered by PAD-US Fee (ownership) polygons or BIA tribal land, plus any Fee polygons with a private or nonprofit owner type. PAD-US Fee contains almost no tribal land, so tribal land comes from the BIA AIAN Land Area Representations. The BLM surface management agency layer for New Mexico is the fallback if the derived class proves unreliable.
 - Roads: OpenStreetMap (not TIGER or Forest Service roads).
 - Past burns: TWIGS Treatment Index (`https://gis.reshapewildfire.org/arcgis/rest/services/Hosted/Treatment_Index_View/FeatureServer/0`). It has polygons with acres, date, agency, activity and method, but no crew or resource fields, so it can inform unit sizes, timing, and annual accomplished acres, not the resource mix. Filter to broadcast burning (not pile burning or treatments burned in wildfire) and clean the date field, which has impossible values.
-- Complexity class cutoffs: to be recommended when the complexity model is built, with the resulting class distribution shown for review.
+- Complexity class cutoffs: recommended and implemented (see [Unit complexity](#unit-complexity)). **Open decision:** with the default `max` rule 73% of treatable acres rate High (mid scenario), so the `two` rule (31% High, 68% Moderate) may be the more useful default.
 
 To do:
-- [x] Unit sizes from real treatable patches, split by landowner (PAD-US 4.1) and WUI, with TWIGS comparison. Each patch pool is split into equal units under the size cap. **Next:** replace equal splitting with a true size *distribution* — TWIGS shows NM burns have a long small-burn tail (median 97 ac) plus large burns (71% of acres in units > 2000 ac) that equal splitting can't reproduce.
+- [x] Unit sizes from real treatable patches, split by landowner (PAD-US 4.1 and BIA tribal boundaries) and WUI, with TWIGS comparison. Each patch pool is split into equal units under the size cap. **Next:** replace equal splitting with a true size *distribution* — TWIGS shows NM burns have a long small-burn tail (median 97 ac) plus large burns (71% of acres in units > 2000 ac) that equal splitting can't reproduce.
 - [ ] Split patches by flame length class as well as landowner and WUI (patches now carry acres by flame length class, but are not yet split by it).
 - [x] Fire behavior: rate of spread and flame length under cool, mid and hot prescription conditions, modelled aspatially (Rothermel) and joined to the fuel model map. **Next:** decide the live moisture scenario (above); optionally add a season-dependent version.
-- [ ] Unit complexity model: rate of spread, slope, aspect and fuel homogeneity, distance to OpenStreetMap roads, adjacent fuels, WUI; recommend low/medium/high cutoffs.
+- [x] Unit complexity model: fuel homogeneity, slope variability, flame length, distance to OpenStreetMap roads, WUI and surrounding fuels, with recommended low/medium/high cutoffs. **Next:** choose the combination rule (`max` vs `two`), consider adding aspect, and calibrate against real burn plans.
 - [ ] Line production (chains/hr): rate of spread by patch is now available (head fire, cool and hot); turn it into line production needed and use it in the resource mix (the stub value is computed but not yet used).
 - [ ] Firing method rules for hand, drone, and heli ignition (currently a simple placeholder model; hand crews do up to about 200 ac/day).
 - [ ] Explore firing production per firing crew member (and the right terminology for it) in more detail later; for now a simple placeholder firing production model is used.
@@ -44,7 +44,7 @@ To do:
 - [ ] Better NFDRS state-of-weather adjustment than the srad approximation.
 
 **Open questions from the pseudocode**
-- [ ] **Timing mismatch between modelled burn days and observed burns (logged, unresolved).** The burn-day model puts 37% of burn days in Jul-Sep and 34% in Dec-Mar, but 84% of actual Forest Service burned acres in NM fall in Apr-Jun and Oct-Nov (TWIGS). See [Known discrepancies](#known-discrepancies-between-modelled-and-observed-burning). To investigate: whether a monsoon/green-up screen, a snow or fuel-condition screen, or other constraints should be added to the burn-day definition; and whether observed timing mainly reflects staffing and smoke management.
+- [ ] **Timing mismatch between modelled burn days and observed burns (logged, unresolved).** The burn-day model puts 38% of burn days in Jul-Sep and 33% in Dec-Mar, but 84% of actual Forest Service burned acres in NM fall in Apr-Jun and Oct-Nov (TWIGS). See [Known discrepancies](#known-discrepancies-between-modelled-and-observed-burning). To investigate: whether a monsoon/green-up screen, a snow or fuel-condition screen, or other constraints should be added to the burn-day definition; and whether observed timing mainly reflects staffing and smoke management.
 - [ ] Validate predicted burn windows against other observed Rx burns (WildCAD, burn plans), beyond the TWIGS seasonality comparison.
 - [ ] Investigate whether managed wildfire (wildfire managed for resource objectives, e.g. Gila and Aldo Leopold wilderness) competes with planned Rx for the same people and equipment. Questions: does managed-wildfire season overlap the burn windows predicted here; how many resources does it tie up; and how much of the dry-forest fire need (including the ~284k treatable ac in wilderness excluded from this planned-Rx estimate) does it meet?
 - [ ] Extend from the NM pilot to the western US.
@@ -80,7 +80,7 @@ Requires R ≥ 4.3 (built with R 4.6.1 on Windows) and internet access for first
 1. Restore packages: `renv::restore()`
 2. LANDFIRE's LFPS v2 API requires an email. Add it to your user `.Renviron`: `LANDFIRE_EMAIL=you@example.org`
 3. Build: `targets::tar_make()` (inspect with `targets::tar_visnetwork()`, read results with `targets::tar_read(rx_target)`)
-4. Test: `Rscript tests/run_tests.R` (304 expectations)
+4. Test: `Rscript tests/run_tests.R` (374 expectations)
 
 All settings live in `config/pipeline.yml`. The config is split into per-section targets, so changing `years` doesn't redo the 30 m LANDFIRE processing. First-time downloads can be run in parallel with `Rscript tools/prefetch_landfire.R fuels 1 2` (and `fuels 2 2`, `evt`, `bps`) and `Rscript tools/prefetch_gridmet.R 1979 2025` after `bbox`/`lf_tiles` are built.
 
@@ -164,18 +164,18 @@ All of this runs at 30 m on a mosaic of 55 LFPS tiles (~673M cells), then aggreg
 - **Source:** Community Wildfire Risk Reduction Zones (CWiRRZ; Dillon et al. 2024, RDS-2024-0030), a 30 m CONUS raster already on the LANDFIRE grid (EPSG:5070). It's downloaded automatically (`target_area.wui`).
 - **Definition:** WUI = Direct Exposure + Indirect Exposure + all five Wildfire Transmission Zone classes (Tree, Shrub, Grass, Agriculture, Non-Vegetated), i.e. raster codes 1–7. Minimal Exposure (0), Outlying Wildlands (8, > 2,400 m from buildings) and Water (9) are not WUI.
 - **Per-unit outputs** (`project_landfire_stats.csv`): `wui_area_share`, the share of treatable acres in WUI, and `wui_share`, the share of annual acres of *need* (AFN, i.e. pixels weighted by 1/MFRI) in WUI. The unit-size stub uses `wui_share`.
-- **Scope:** WUI doesn't change the target area, burn days or AFN. It only affects the downstream stubs (unit sizes, firing method, resources). It's not yet used as a complexity input.
+- **Scope:** WUI doesn't change the target area, burn days or AFN. It only affects the downstream stubs (unit sizes, firing method, resources). It is also a complexity element (see [Unit complexity](#unit-complexity)).
 
 ### Landowner
 - **Source:** PAD-US 4.1 Fee (ownership) polygons from the USGS map service (`R/landowner.R`), queried by bounding box so the same code works for any state or the whole West. Chosen for the planned west-wide scale-up.
 - **Classes:** Own_Name is mapped to USFS, BLM, NPS, FWS, DOD, OtherFed, Tribal, State, Local, NGO, Private, Unknown, falling back to Manager then Owner Type. Grouped coarsely into Federal, State/Local, Tribal and Private/Other.
-- **Private:** PAD-US has no complete private class, so any 30 m cell not covered by a Fee polygon is Private. Larger parcels are rasterized first so small inholdings win overlaps.
+- **Tribal:** PAD-US Fee has almost no tribal land (1 of ~12,000 NM polygons), so tribal land comes from the Bureau of Indian Affairs AIAN Land Area Representations (AIAN-LAR, the BIA's official boundaries of reservations and trust or restricted-fee land; `landowner.bia` in the config, fetched in `R/landowner.R`). Before this was added, tribal land was counted as Private. The LAR is an external boundary, so inside checkerboard areas (e.g. the eastern Navajo Nation) it can include non-trust parcels. Fee polygons are painted over it, so mapped federal and state parcels keep their owner, but private inholdings that PAD-US does not map are counted as Tribal.`r`n- **Private:** PAD-US has no complete private class, so any 30 m cell not covered by a Fee or tribal polygon is Private. Tribal land is painted first, then Fee parcels, larger first so small inholdings win overlaps.
 
 ### Daily classification and rollup
 - **Daily classification:** every pixel, every day: 1 if all enabled thresholds are met, 0 if not, NA if any input is missing (`R/classify.R`).
 - **`rx_share`:** each unit's daily `rx_share` is the share of its treatable area that is in prescription. Cells are weighted by polygon coverage × treatable fraction × cell area (`R/rollup.R`).
 - **`rx_acres`:** the same weighted sum expressed as treatable acres in prescription that day.
-- **Burn day:** a unit burn day is `rx_acres ≥ 441`, meaning there's enough treatable area in prescription to burn one minimum-size unit (`rollup.burn_day_rule: acres`, `burn_day_acres`). The alternative `burn_day_rule: share` uses `rx_share ≥ burn_day_share`. Under the acreage rule, a unit with less than 441 treatable acres never has a burn day.
+- **Burn day:** a unit burn day is `rx_share ≥ 0.5`: at least half of the unit's treatable area is in prescription (`rollup.burn_day_rule: share`, `burn_day_share`). The alternative `burn_day_rule: acres` uses `rx_acres ≥ burn_day_acres` (441), enough area to burn one minimum-size unit; under it a unit with less than 441 treatable acres never has a burn day, and a unit with a large treatable area can have a burn day when only a small share of it is in prescription. Switching from acres to share left the mean burn days per unit unchanged (25.0 vs 25.1) but narrowed the spread between units (coefficient of variation 0.88 to 0.37), because the acreage rule favored large units and excluded small ones.
 - **Derived counts:** weeks are fixed 7-day day-of-year bins, with days 365/366 folded into week 52. `pixel_mean_days` is the treatable-area-weighted mean count of in-Rx days across pixels.
 
 ### Predictability and synchrony
@@ -224,9 +224,48 @@ The Rothermel rate of spread for grass, grass-shrub and shrub fuel models depend
 Timber litter and slash fuel models have no live fuel and do not change with the scenario. See `results/figures/rate_of_spread_live_moisture_sensitivity.png`.
 
 **Limits of this choice.** L2 is an assumption informed by observed timing and general phenology, not a measured live moisture for New Mexico; it should be checked against local knowledge or field curing observations. TWIGS covers Forest Service broadcast burns only. A single scenario cannot represent the full year, so a season-dependent version (L1 Nov-Mar, L2 Apr-Jun and Oct, L4 Jul-Sep) is listed as a refinement. To change the default, set `fire_behavior.live_default` in `config/pipeline.yml` (about 20 minutes to rerun).
+### Unit complexity
+Follows the structure of the NWCG Prescribed Fire Complexity Rating System (PMS 424): each element is rated Low, Moderate or High, and the overall rating is set by the highest element (`complexity.rule: max`). Metrics are computed on blocks of 68 × 68 cells (2,040 m, ~1,000 ac, about burn unit size) in `R/complexity.R`; ratings are a separate target, so cutoffs can change without recomputing metrics. Each patch's treatable cells inherit their block's rating, and the burn-unit table gets the resulting low/medium/high share for its WUI and non-WUI pools.
+
+| Element | Metric (per block) | Low | Moderate | High |
+|---|---|---|---|---|
+| Fuel | share of the most common fuel model | ≥ 0.75 | 0.5–0.75 | < 0.5 |
+| Terrain | SD of slope (%) | ≤ 8 | 8–12 | > 12 (about NM tertiles) |
+| Flame length | mean flame length, ft (mid; hot as sensitivity) | ≤ 4 | 4–8 | > 8 |
+| Access | mean distance to nearest OSM road, m | ≤ 400 | 400–1,000 | > 1,000 |
+| WUI | direct/indirect exposure share ≥ 0.05 → High; transmission zone share ≥ 0.25 → Moderate | | | |
+| Escape / surrounding fuels | share of burnable area in the surrounding 3 × 3 blocks with flames > 8 ft | ≤ 0.10 | 0.10–0.30 | > 0.30 |
+
+- **Roads:** OpenStreetMap vehicle roads and tracks from Geofabrik state extracts (NM, AZ, CO, TX, OK; `R/osm.R`). Tracks are counted as roads: excluding them would raise the median distance from 367 m to 844 m, and many Rx control lines use them. Distance is computed at 120 m.
+- **Scenarios and rules:** `complexity.scenario` (mid or hot flame length) and `complexity.rule` (`max`, or `two`, where High needs at least two High elements) pick the class used downstream. All four combinations are kept in the patch table and reported.
+- **Not used:** a weighted numeric score (the NWCG guide avoids it) and aspect (needs another LANDFIRE download).
+- **Outputs:** `data/processed/complexity/`, `results/tables/complexity_*.csv`, `results/figures/complexity_map.png`, `complexity_shares.png`.
+
+**NM results (share of treatable acres)**
+
+| Element | Low | Moderate | High |
+|---|---|---|---|
+| Fuel | 12% | 40% | 48% |
+| Terrain | 35% | 33% | 32% |
+| Flame length, mid | 48% | 52% | 0.2% |
+| Flame length, hot | 4% | 63% | 33% |
+| Access | 54% | 34% | 12% |
+| WUI | 51% | 32% | 17% |
+| Escape, mid | 91% | 9% | 0.3% |
+| Escape, hot | 15% | 30% | 55% |
+
+| Overall | Low | Moderate | High |
+|---|---|---|---|
+| mid, `max` (default) | 1% | 26% | 73% |
+| mid, `two` | 1% | 68% | 31% |
+| hot, `max` | 0.1% | 16% | 84% |
+| hot, `two` | 0.1% | 37% | 63% |
+
+The `max` rule is dominated by fuel heterogeneity and slope variability at the 2 km scale, so almost everything rates High and the classes discriminate little. WUI units are more often High than non-WUI (mid, `max`: 74–86% vs 61–69% by owner group). Choosing between `max` and `two` is an open decision.
+
 ### Downstream stubs
 In `R/downstream_stubs.R` and `R/state_rollup.R`, with **placeholder** parameters in `config/downstream_params.yml`:
-- **Unit size:** treatable area is cut into contiguous patches sharing a subfireshed and a landowner class (`R/patches.R`), then each patch's WUI and non-WUI acres are split into equal burn units under the size caps (WUI ≤ 441 ac; non-WUI ≤ `nonwui_split_ac`, default 1,000 ac). This is calibrated against past NM burns from TWIGS. Patch totals are checked against the LANDFIRE per-subfireshed totals. The complexity split is still a placeholder `complexity_share` applied to every size bin.
+- **Unit size:** treatable area is cut into contiguous patches sharing a subfireshed and a landowner class (`R/patches.R`), then each patch's WUI and non-WUI acres are split into equal burn units under the size caps (WUI ≤ 441 ac; non-WUI ≤ `nonwui_split_ac`, default 1,000 ac). This is calibrated against past NM burns from TWIGS. Patch totals are checked against the LANDFIRE per-subfireshed totals. The complexity split now comes from the [complexity model](#unit-complexity): each patch's WUI and non-WUI acres carry their own low/medium/high shares (the placeholder `complexity_share` remains only as a fallback).
 - **Firing method:**
   - Units > 1,000 ac use helicopter ignition, which halves hand-firing time.
   - Drones are used for ≥ 200 ac units of low/medium complexity, but not where heavy fuels make up ≥ 50% of the unit.
@@ -245,19 +284,19 @@ The full report is in [`docs/report.md`](docs/report.md).
 | Units with daily rx_share (overlap treatable gridMET cells) | 1,306 |
 | Units with treatable area inside their boundary | 1,140 |
 | Treatable (target) area, designated wilderness excluded | 5.42 M ac (~284k ac of dry forest in wilderness removed) |
-| Annual planned-Rx need (AFN) | ~420,000 ac/yr; median MFRI_eff 13 yr; median BFN 8.1 ac/burn day |
+| Annual planned-Rx need (AFN) | ~420,000 ac/yr; median MFRI_eff 13 yr; median BFN 4.8 ac/burn day |
 | Share of need in WUI | 42% statewide (41% of treatable area); per unit median 34%, IQR 4–72%, ranging 0–100% |
-| Annual need by landowner (PAD-US 4.1) | Federal 51% (USFS 176k, BLM 32k ac/yr), Private 45% (~189k ac/yr), State/Local 4% |
-| Burn units / yr | ~62,000 unit-burns from ~53,000 treatable patches |
+| Annual need by landowner (PAD-US 4.1 + BIA tribal) | Federal 51% (USFS 176k, BLM 32k ac/yr), Tribal 22% (~92k ac/yr; 0.95M treatable ac), Private 23% (~97k ac/yr), State/Local 4% |
+| Burn units / yr | ~64,000 unit-burns from ~55,000 treatable patches |
 | Treatable fuels | Grass or grass-shrub models are the dominant fuel model for ~55% of treatable area, by patch (GR2 28%, GS2 20%, GR1 5%, GS1 2%); timber-understory TU5 21%, timber litter TL8 14% |
 | Rate of spread, live scenario L2 (area-weighted) | cool 0.8 chains/hr (flames 1.0 ft); hot 53.6 chains/hr (flames 7.5 ft); mid-point about 17 chains/hr (flames about 4.4 ft, by patch modal fuel on flat ground) |
 | Flame length under hot conditions (L2) | 16% of treatable area 0-4 ft, 46% 4-8 ft, 38% > 8 ft; under cool conditions all < 4 ft |
 | Sensitivity of hot-end rate of spread to live moisture | L1 cured 79, L2 54, L3 30, L4 green 10 chains/hr (flames 9, 7.8, 6.0, 3.7 ft); see [Why L2](#why-l2-live-fuel-moisture) |
-| Timing of burn days vs observed burns | mismatch: 37% of modelled burn days in Jul-Sep vs 6% of observed burned acres; 12% in Apr-Jun vs 50%; see [Known discrepancies](#known-discrepancies-between-modelled-and-observed-burning) |
-| Units that can host a 441 ac burn day | 881 (they carry 99.5% of AFN); the rest have < 441 treatable ac and never have a burn day |
-| Mean annual burn days per unit (units with burn days) | median 34 (IQR 25–47), interannual CV median 0.38 |
-| Trend in mean annual burn days | +2.1 days/decade (p = 0.05) |
-| Median pairwise burn-day Jaccard | 0.06; south and north NM are largely out of sync |
+| Timing of burn days vs observed burns | mismatch: 38% of modelled burn days in Jul-Sep vs 6% of observed burned acres; 12% in Apr-Jun vs 50%; see [Known discrepancies](#known-discrepancies-between-modelled-and-observed-burning) |
+| Units that can host a 441 ac burn unit | 881 (they carry 99.5% of AFN); under the share burn-day rule every unit with treatable area has burn days |
+| Mean annual burn days per unit | median 24 (IQR 18–30), interannual CV median 0.44 |
+| Trend in mean annual burn days | +2.1 days/decade (p = 0.01) |
+| Median pairwise burn-day Jaccard | 0.12; south and north NM are largely out of sync |
 
 Share of treatable-cell days within each threshold (5 sample years): 10-hr FM 37%, 1-hr FM 54%, 100-hr FM 57%, temperature 76%, 1000-hr FM 77%, RH 79%, mid-flame wind 95%. All thresholds together pass on about 10% of days, so fuel moisture limits burning the most.
 
@@ -282,7 +321,7 @@ Share of treatable-cell days within each threshold (5 sample years): 10-hr FM 37
 
 | Stage | Status | Notes |
 |---|---|---|
-| Scaffolding (renv, targets, testthat) | Implemented | 304 test expectations |
+| Scaffolding (renv, targets, testthat) | Implemented | 374 test expectations |
 | Swain ST1 thresholds → config | Implemented | verified against extracted ST1 |
 | Study area + subfiresheds | Implemented | |
 | gridMET sourcing | Implemented | OPeNDAP via ncdf4 (climateR not needed) |
@@ -294,10 +333,11 @@ Share of treatable-cell days within each threshold (5 sample years): 10-hr FM 37
 | Predictability and synchrony | Implemented | |
 | Full 1979–2025 run | Done | see docs/run_notes.md |
 | Annual Rx target (AFN/BFN) | Implemented | |
-| Unit size + landowner from patches | Implemented | PAD-US 4.1 owners; equal-split units; TWIGS comparison |
+| Unit size + landowner from patches | Implemented | PAD-US 4.1 + BIA tribal owners; equal-split units; TWIGS comparison |
 | Rate of spread + flame length (Rothermel) | Implemented | aspatial lookup joined to FBFM40 and slope; validated against published tables; live moisture L2 |
 | Modelled vs observed burn timing (TWIGS) | Implemented, **discrepancy logged** | modelled burn days are concentrated in months where little burning happens |
-| Unit complexity, firing, line production, resource mix | **Stub** | placeholder parameters |
+| Unit complexity (NWCG PMS 424 elements, OSM roads) | Implemented | block-scale approximation; cutoffs provisional; no aspect |
+| Firing, line production, resource mix | **Stub** | placeholder parameters |
 | State rollup + report | **Stub** (logic implemented, inputs placeholder) | docs/report.md (knitr; Quarto not installed) |
 
 ## Known discrepancies between modelled and observed burning
@@ -306,9 +346,9 @@ Share of treatable-cell days within each threshold (5 sample years): 10-hr FM 37
 
 | Season | Modelled share of burn days | Observed share of burned acres | Observed share of burns (count) |
 |---|---|---|---|
-| Dec-Mar | 34% | 10% | 11% |
+| Dec-Mar | 33% | 10% | 11% |
 | Apr-Jun | 12% | 50% | 30% |
-| Jul-Sep (monsoon) | 37% | 6% | 31% |
+| Jul-Sep (monsoon) | 38% | 6% | 31% |
 | Oct-Nov | 17% | 34% | 27% |
 
 Month-by-month values: `results/tables/burn_season_modeled_vs_observed_by_month.csv`; figure: `results/figures/burn_season_modeled_vs_observed.png`.
@@ -329,7 +369,8 @@ Candidate fixes, none yet applied: a monsoon or green-up screen on the burn-day 
 - Mid-flame wind uses Swain's flat 1.5 × 0.4 scaling, so it doesn't account for canopy sheltering. Fuel-based WAFs are available with `wind.method: andrews`.
 - BPS fire regime group can vary by map zone for the same BPS_CODE. The crosswalk makes one decision per BPS_CODE; aspen (I-C/IV-B) and mesic mixed conifer (I-C/III-A) are included everywhere.
 - This is a planned-Rx estimate only. Designated wilderness is excluded, and fire need met by managed wildfire isn't counted. Wilderness Study Areas aren't excluded.
-- WUI uses the broad CWiRRZ definition (anything within 2,400 m of buildings), so it includes much dry forest near scattered structures. WUI is applied to unit sizes only, not yet to unit complexity or patch delineation.
+- WUI uses the broad CWiRRZ definition (anything within 2,400 m of buildings), so it includes much dry forest near scattered structures. WUI is applied to unit sizes and complexity, not to patch delineation.
+- Complexity is computed on ~2 km blocks, not on delineated burn units, so it is an approximation of unit complexity. Aspect is not used. OpenStreetMap coverage of unmapped two-tracks is uneven in remote areas, which would overstate access difficulty there. The cutoffs are recommendations from the NM distributions, not calibrated to real burn plans. Under the `max` rule most acres rate High (73%, mid scenario).
 - The minimum-patch filter uses GDAL sieve (see run notes). Patches crossing LANDFIRE tile seams are handled on the mosaic.
 - Rate of spread is Rothermel surface **head fire** spread. Prescribed fire is usually ignited as backing, flanking or strip head fires, so this measures fire potential and containment demand, not how fast a firing crew lays down fire. It ignores crown fire and spotting, and assumes wind blows upslope.
 - Rate of spread depends strongly on the live moisture scenario. The default L2 (two-thirds cured) is an assumption supported by observed burn timing and general phenology, not a measured New Mexico value; green fuels (L4) would give rates about five times lower and fully cured fuels (L1) about 1.5 times higher at the hot end (see [Why L2](#why-l2-live-fuel-moisture)).
@@ -347,6 +388,7 @@ Candidate fixes, none yet applied: a monsoon or green-up screen on the burn-day 
 | Fireshed Registry 4th ed. (Evers et al. 2025), RDS-2020-0054-4 | https://doi.org/10.2737/RDS-2020-0054-4 |
 | Community Wildfire Risk Reduction Zones (Dillon et al. 2024), RDS-2024-0030 | https://doi.org/10.2737/RDS-2024-0030 |
 | PAD-US 4.1 Fee ownership (USGS GAP) | https://doi.org/10.5066/P96WBCHS |
+| BIA American Indian and Alaska Native Land Area Representations (AIAN-LAR) | https://biamaps.geoplatform.gov/server/rest/services/DivLTR/BIA_AIAN_National_LAR/FeatureServer/0 |
 | TWIGS Treatment Index (past burns, NM) | https://gis.reshapewildfire.org/arcgis/rest/services/Hosted/Treatment_Index_View/FeatureServer/0 |
 | Designated wilderness (National Wilderness Preservation System, wilderness.net, Nov 2024) | https://www.wilderness.net/GIS/Wilderness_Areas.zip |
 | Swain et al. 2023, Commun Earth Environ 4:340, Table ST1 | https://doi.org/10.1038/s43247-023-00993-1 |
