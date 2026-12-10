@@ -61,11 +61,51 @@ test_that("split_pool makes fewest units under the cap", {
 })
 
 test_that("size bin labels include under- and over-range bins", {
-  lab <- size_bin_labels(c(30, 75, 500, 2500), params$size_bins)
-  expect_equal(as.character(lab), c("<50", "50-100", "401-800", ">2000"))
+  lab <- size_bin_labels(c(30, 75, 500, 2500, 9000), params$size_bins)
+  expect_equal(as.character(lab), c("<50", "50-100", "401-800", "2001-4000", ">8000"))
+})
+
+test_that("lognormal bins: shares sum to 1, respect truncation, match closed form", {
+  edges <- c(0, 100, 1000, Inf)
+  lb <- lognormal_bins(c(Inf, 500, 20), mu = 2, sigma = 0.7, edges = edges)
+  expect_equal(rowSums(lb$share), c(1, 1, 1))
+  expect_equal(lb$share[2, 3], 0)                       # nothing above U = 500
+  expect_equal(lb$share[3, ], c(1, 0, 0))               # U = 20 -> all in the first bin
+  expect_true(all(lb$mean_ac[2, 1:2] <= c(100, 500)))   # bin means inside the (truncated) bins
+  # untruncated acre share above 1000 ac = upper tail of the size-biased lognormal
+  s <- 0.7 * log(10); m <- 2 * log(10)
+  expect_equal(lb$share[1, 3], 1 - pnorm((log(1000) - m - s^2) / s), tolerance = 1e-10)
+  set.seed(1); x <- 10^rnorm(2e5, 2, 0.7)
+  expect_equal(lb$mean_ac[1, 2], mean(x[x > 100 & x <= 1000]), tolerance = 0.01)
+})
+
+test_that("lognormal burn units conserve acres and convert gross to treatable", {
+  p2 <- params; p2$unit_size$method <- "lognormal"
+  patches <- data.frame(project_id = 1L, patch_id = 1:3, owner = c("USFS", "USFS", "Private"),
+                        owner_group = c("Federal", "Federal", "Private/Other"),
+                        area_ac = c(4000, 1000, 30), wui_ac = c(1000, 0, 0), afn_ac = c(200, 50, 3))
+  fit <- list(mu = 2.1, sigma = 0.7)
+  expect_error(build_burn_units(patches, p2), "size_fit")
+  u <- build_burn_units(patches, p2, size_fit = fit)
+  expect_equal(sum(u$area_ac), sum(patches$area_ac))
+  expect_equal(sum(u$afn_ac), sum(patches$afn_ac), tolerance = 1e-8)
+  expect_equal(nrow(unique(u[c("project_id", "owner")])), 2)            # USFS patches pooled
+  expect_true(all(u$unit_ac[u$wui] <= p2$unit_size$wui_max + 1e-9))
+  # the 30-ac private pool holds at most 30 / treat_frac gross acres
+  expect_true(all(u$unit_ac[u$owner == "Private"] <= 30 / p2$unit_size$treat_frac + 1e-9))
+  expect_equal(u$n_units * u$unit_ac * u$treat_frac, u$area_ac, tolerance = 1e-8)
+  ud <- unit_size_complexity(u, p2)
+  expect_equal(sum(ud$acres), sum(patches$afn_ac), tolerance = 1e-8)
+})
+
+test_that("fit_unit_size returns log10 mean and sd", {
+  f <- fit_unit_size(data.frame(acres = 10^seq(1, 3, length.out = 50)))
+  expect_equal(f$mu, 2); expect_equal(f$n, 50)
+  expect_error(fit_unit_size(data.frame(acres = 1:10)), "too few")
 })
 
 test_that("build_burn_units splits WUI and non-WUI pools and conserves acres", {
+  params$unit_size$method <- "equal"
   patches <- data.frame(project_id = 1L, patch_id = 1:2, owner = c("USFS", "Private"),
                         owner_group = c("Federal", "Private/Other"),
                         area_ac = c(5000, 300), wui_ac = c(1000, 0),

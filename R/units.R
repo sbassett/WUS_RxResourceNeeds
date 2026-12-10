@@ -41,13 +41,134 @@ pool_complexity_shares <- function(patches, combo, pool) {
   as.data.frame(s)
 }
 
-#' Burn-unit pools per patch
+# ---- unit size distribution (method "lognormal") --------------------------
+#
+# Unit sizes are not mapped. Each pool of treatable acres (subfireshed x owner
+# x WUI) gets a size distribution: a lognormal fitted to past burns (TWIGS),
+# truncated above at the largest unit the pool can hold. TWIGS acres are gross
+# unit area, which includes non-treatable land, so a unit of gross size x
+# treats `treat_frac` * x treatable acres.
+
+#' Lognormal fit (log10 acres) to cleaned TWIGS unit sizes
+fit_unit_size <- function(twigs) {
+  la <- log10(twigs$acres[is.finite(twigs$acres) & twigs$acres > 0])
+  if (length(la) < 30) stop("too few TWIGS units to fit a size distribution")
+  list(mu = mean(la), sigma = stats::sd(la), n = length(la), median_ac = 10^mean(la))
+}
+
+#' Share of a pool's acres, and mean gross unit size, in each size bin
 #'
+#' Unit sizes X ~ lognormal(mu, sigma) on log10 acres, truncated to X <= U.
+#' Acre shares use the size-biased (acre-weighted) distribution, which is
+#' lognormal with log-mean shifted by sigma^2 (natural-log units).
+#' @param U vector of upper truncation sizes (gross acres), one per pool
+#' @param edges bin edges, length k + 1, starting at 0 and ending at Inf
+#' @return list(share = n x k matrix summing to 1 by row, mean_ac = n x k)
+lognormal_bins <- function(U, mu, sigma, edges) {
+  m <- mu * log(10); s <- sigma * log(10)
+  Fc <- function(x) stats::pnorm((log(x) - m) / s)
+  Fa <- function(x) stats::pnorm((log(x) - m - s^2) / s)
+  k <- length(edges) - 1; n <- length(U)
+  share <- mean_ac <- matrix(0, n, k)
+  faU <- Fa(U)
+  for (j in seq_len(k)) {
+    a <- pmin(edges[j], U); b <- pmin(edges[j + 1], U)
+    da <- Fa(b) - Fa(a); dc <- Fc(b) - Fc(a)
+    share[, j] <- ifelse(faU > 0, da / faU, 0)
+    mean_ac[, j] <- ifelse(dc > 1e-12, exp(m + s^2 / 2) * da / dc, (a + b) / 2)
+  }
+  # pools so small that almost no probability lies below U: one unit of size U
+  tiny <- !is.finite(rowSums(share)) | rowSums(share) < 1e-9
+  if (any(tiny)) {
+    j <- findInterval(U[tiny], edges, left.open = TRUE)
+    share[tiny, ] <- 0; share[cbind(which(tiny), j)] <- 1
+    mean_ac[cbind(which(tiny), j)] <- U[tiny]
+  }
+  list(share = share, mean_ac = mean_ac)
+}
+
+#' Pool patches to subfireshed x owner, summing acres and complexity acres and
+#' area-weighting the fire behavior columns (modal fuel model of the largest patch)
+pool_patches <- function(patches) {
+  key <- paste(patches$project_id, patches$owner, sep = "\r")
+  sum_cols <- c("area_ac", "wui_ac", "afn_ac", grep("^ac_cx_", names(patches), value = TRUE))
+  wmean_cols <- intersect(c("ros_cool_chhr", "ros_hot_chhr", "flame_cool_ft", "flame_hot_ft",
+                            "burnable_share"), names(patches))
+  s <- rowsum(as.matrix(patches[sum_cols]), key, reorder = FALSE)
+  first <- !duplicated(key)
+  out <- data.frame(project_id = patches$project_id[first], owner = patches$owner[first],
+                    owner_group = patches$owner_group[first], stringsAsFactors = FALSE)
+  out <- cbind(out, as.data.frame(s))
+  if (length(wmean_cols)) {
+    w <- patches$area_ac
+    num <- rowsum(as.matrix(patches[wmean_cols]) * w, key, reorder = FALSE, na.rm = TRUE)
+    den <- rowsum(outer(w, rep(1, length(wmean_cols))) * !is.na(as.matrix(patches[wmean_cols])),
+                  key, reorder = FALSE)
+    out <- cbind(out, as.data.frame(num / ifelse(den > 0, den, NA_real_)))
+  }
+  if ("modal_fbfm" %in% names(patches)) {
+    o <- order(key, -patches$area_ac); big <- o[!duplicated(key[o])]
+    out$modal_fbfm <- patches$modal_fbfm[big][match(key[first], key[big])]
+  }
+  out$patch_id <- NA_integer_
+  out
+}
+
+#' Burn units from the fitted size distribution
+#'
+#' One row per pool (subfireshed x owner x WUI) and size bin. area_ac and
+#' afn_ac are the pool's treatable acres and annual need falling in units of
+#' that bin; unit_ac is the mean gross unit size in the bin; n_units =
+#' area_ac / (treat_frac * unit_ac), the number of units that hold those acres.
+build_burn_units_lognormal <- function(patches, params, size_fit, combo = NULL) {
+  us <- params$unit_size
+  f <- if (is.null(us$treat_frac)) 1 else us$treat_frac
+  pools <- pool_patches(patches)
+  b <- do.call(rbind, lapply(params$size_bins, as.data.frame)); b <- b[order(b$min), ]
+  edges <- c(0, b$min, max(b$max), Inf)
+  carry <- intersect(c("ros_cool_chhr", "ros_hot_chhr", "flame_cool_ft", "flame_hot_ft",
+                       "burnable_share", "modal_fbfm"), names(pools))
+  wui_ac <- pmin(pools$wui_ac, pools$area_ac); non_ac <- pmax(pools$area_ac - wui_ac, 0)
+  afn_w <- ifelse(pools$area_ac > 0, pools$afn_ac * wui_ac / pools$area_ac, 0)
+  mk <- function(area, afn, wui, cap) {
+    keep <- area > 0
+    U <- area[keep] / f
+    U <- pmin(U, if (is.null(cap)) Inf else cap, if (is.null(us$max_unit_ac)) Inf else us$max_unit_ac)
+    lb <- lognormal_bins(U, size_fit$mu, size_fit$sigma, edges)
+    k <- ncol(lb$share); i <- rep(which(keep), each = k); j <- rep(seq_len(k), times = sum(keep))
+    sh <- as.vector(t(lb$share)); ma <- as.vector(t(lb$mean_ac))
+    d <- data.frame(project_id = pools$project_id[i], patch_id = NA_integer_,
+                    owner = pools$owner[i], owner_group = pools$owner_group[i], wui = wui,
+                    unit_ac = ma, area_ac = area[i] * sh, afn_ac = afn[i] * sh, treat_frac = f)
+    d$n_units <- d$area_ac / (f * d$unit_ac)
+    if (length(carry)) d <- cbind(d, pools[i, carry, drop = FALSE])
+    if (!is.null(combo)) d <- cbind(d, pool_complexity_shares(pools, combo, if (wui) "w" else "n")[i, , drop = FALSE])
+    d[d$area_ac > 1e-9, ]
+  }
+  x <- rbind(mk(wui_ac, afn_w, TRUE, us$wui_max),
+             mk(non_ac, pools$afn_ac - afn_w, FALSE, us$nonwui_cap_ac))
+  x$below_min <- !x$wui & x$unit_ac < us$nonwui_min - 1e-9
+  x$size_bin <- size_bin_labels(x$unit_ac, params$size_bins)
+  rownames(x) <- NULL
+  x[order(x$project_id, x$owner, x$wui, x$unit_ac), ]
+}
+
+#' Burn units
+#'
+#' `unit_size$method` chooses how pools become units: "lognormal" (default;
+#' needs `size_fit`, see build_burn_units_lognormal) or "equal" (each patch
+#' pool split into the fewest equal units under the size cap).
 #' @param patches from build_patches()
 #' @param params downstream params (unit_size, size_bins)
 #' @return data.frame(project_id, patch_id, owner, owner_group, wui, n_units,
-#'   unit_ac, area_ac, afn_ac, below_min, size_bin)
-build_burn_units <- function(patches, params, combo = NULL) {
+#'   unit_ac, area_ac, afn_ac, below_min, size_bin[, treat_frac])
+build_burn_units <- function(patches, params, combo = NULL, size_fit = NULL) {
+  method <- if (is.null(params$unit_size$method)) "equal" else params$unit_size$method
+  if (method == "lognormal") {
+    if (is.null(size_fit)) stop("unit_size$method 'lognormal' needs size_fit (fit_unit_size)")
+    return(build_burn_units_lognormal(patches, params, size_fit, combo))
+  }
+  if (method != "equal") stop("unit_size$method must be 'lognormal' or 'equal'")
   us <- params$unit_size
   split_nonwui <- if (is.null(us$nonwui_split_ac)) us$nonwui_max else us$nonwui_split_ac
   wui_ac <- pmin(patches$wui_ac, patches$area_ac)
@@ -115,7 +236,7 @@ fetch_twigs_burns <- function(tcfg) {
                                     tcfg$state), reserved = TRUE)
   page <- 1000L; off <- 0L; out <- list()
   repeat {
-    url <- paste0(base, "?where=", where, "&outFields=objectid%2Cacres%2Ctreatment_date%2Cerror",
+    url <- paste0(base, "?where=", where, "&outFields=objectid%2Cunique_id%2Cacres%2Ctreatment_date%2Cerror",
                   "%2Cagency%2Cstatus%2Cmethod%2Cname&returnGeometry=false",
                   "&orderByFields=objectid&resultOffset=", off,
                   "&resultRecordCount=", page, "&f=json")
@@ -176,7 +297,11 @@ twigs_size_compare <- function(burn_units, twigs, params, owner = "USFS") {
                     model_ac = as.numeric(model[lev]),
                     twigs_ac = as.numeric(tw_ac[lev]),
                     twigs_n = as.numeric(tw_n[lev]))
+  mn <- tapply(m$n_units, m$size_bin, sum); mn[is.na(mn)] <- 0
+  out$model_n <- as.numeric(mn[lev])
   out$model_share <- out$model_ac / sum(out$model_ac)
   out$twigs_share <- out$twigs_ac / sum(out$twigs_ac)
+  out$model_n_share <- out$model_n / sum(out$model_n)
+  out$twigs_n_share <- out$twigs_n / sum(out$twigs_n)
   out
 }

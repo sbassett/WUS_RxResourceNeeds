@@ -141,6 +141,7 @@ test_that("patch complexity counts classes per pool", {
 
 test_that("burn units carry per-pool complexity shares and the unit table uses them", {
   params <- read_downstream_params(root_file("config/downstream_params.yml"))
+  params$unit_size$method <- "equal"
   pa <- data.frame(project_id = 1L, patch_id = 1L, owner = "USFS", owner_group = "Federal",
                    area_ac = 1500, wui_ac = 500, afn_ac = 90)
   # WUI pool all high; non-WUI pool 75 % low / 25 % medium

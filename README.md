@@ -27,7 +27,7 @@ Data and method decisions so far:
 - Complexity class cutoffs: recommended and implemented (see [Unit complexity](#unit-complexity)). **Open decision:** with the default `max` rule 73% of treatable acres rate High (mid scenario), so the `two` rule (31% High, 68% Moderate) may be the more useful default.
 
 To do:
-- [x] Unit sizes from real treatable patches, split by landowner (PAD-US 4.1 and BIA tribal boundaries) and WUI, with TWIGS comparison. Each patch pool is split into equal units under the size cap. **Next:** replace equal splitting with a true size *distribution* — TWIGS shows NM burns have a long small-burn tail (median 91 ac; 77% of burns are 441 ac or smaller) plus large burns (60% of acres in units > 2000 ac) that equal splitting can't reproduce. TWIGS acres are polygon area, so the large-unit share is an upper bound.
+- [x] Unit sizes by landowner (PAD-US 4.1 and BIA tribal boundaries) and WUI, compared with TWIGS. A unit size *distribution* replaces equal splitting: a lognormal fitted to cleaned TWIGS burns, applied to each subfireshed × owner × WUI pool and truncated at what the pool can hold (see [Unit size distribution](#unit-size-distribution)). It reproduces TWIGS unit counts by size, but puts 34% of acres in units > 2,000 ac against 60% in TWIGS. **Next:** let pools span neighbouring subfiresheds (real large units do), and keep looking for a physical explanation of the Gila's larger units (none found yet).
 - [ ] Split patches by flame length class as well as landowner and WUI (patches now carry acres by flame length class, but are not yet split by it).
 - [x] Fire behavior: rate of spread and flame length under cool, mid and hot prescription conditions, modelled aspatially (Rothermel) and joined to the fuel model map. **Next:** decide the live moisture scenario (above); optionally add a season-dependent version.
 - [x] Unit complexity model: fuel homogeneity, slope variability, flame length, distance to OpenStreetMap roads, WUI and surrounding fuels, with recommended low/medium/high cutoffs. **Next:** choose the combination rule (`max` vs `two`), consider adding aspect, and calibrate against real burn plans.
@@ -80,7 +80,7 @@ Requires R ≥ 4.3 (built with R 4.6.1 on Windows) and internet access for first
 1. Restore packages: `renv::restore()`
 2. LANDFIRE's LFPS v2 API requires an email. Add it to your user `.Renviron`: `LANDFIRE_EMAIL=you@example.org`
 3. Build: `targets::tar_make()` (inspect with `targets::tar_visnetwork()`, read results with `targets::tar_read(rx_target)`)
-4. Test: `Rscript tests/run_tests.R` (380 expectations)
+4. Test: `Rscript tests/run_tests.R` (397 expectations)
 
 All settings live in `config/pipeline.yml`. The config is split into per-section targets, so changing `years` doesn't redo the 30 m LANDFIRE processing. First-time downloads can be run in parallel with `Rscript tools/prefetch_landfire.R fuels 1 2` (and `fuels 2 2`, `evt`, `bps`) and `Rscript tools/prefetch_gridmet.R 1979 2025` after `bbox`/`lf_tiles` are built.
 
@@ -263,9 +263,36 @@ Follows the structure of the NWCG Prescribed Fire Complexity Rating System (PMS 
 
 The `max` rule is dominated by fuel heterogeneity and slope variability at the 2 km scale, so almost everything rates High and the classes discriminate little. WUI units are more often High than non-WUI (mid, `max`: 74–86% vs 61–69% by owner group). Choosing between `max` and `two` is an open decision.
 
+### Unit size distribution
+Burn units are not mapped. The model predicts how a subfireshed's treatable acres divide among units of different sizes (`R/units.R`, `unit_size` in `config/downstream_params.yml`).
+- **Distribution:** unit sizes are lognormal, fitted to the 905 cleaned TWIGS burns: median 124 ac, log10 SD 0.72, all NM forests pooled. There are no forest-level terms.
+- **Pools:** treatable acres are pooled by subfireshed × owner × WUI. Each pool's distribution is truncated above at the largest unit it can hold: pool treatable acres ÷ `treat_frac`, at most 10,000 ac (`max_unit_ac`), and at most 441 ac in WUI (`wui_max`). Non-WUI units have no 2,000 ac cap, because 60% of TWIGS acres are in units larger than that.
+- **Gross vs treatable acres:** TWIGS acres are gross unit area. Only 55% of it is treatable land (acre-weighted overlay of 893 TWIGS units on the 30 m treatable map), so a unit of x gross acres treats 0.55x acres (`treat_frac`). Unit sizes, firing days and firing method use gross acres. Treating the 420,000 ac/yr of need therefore means firing about 764,000 gross acres.
+- **Output:** one row per pool × size bin (bins now run to 8,000 ac plus > 8,000), with treatable acres, annual need, mean gross unit size and number of units.
+
+Fit to TWIGS (Forest Service non-WUI units in the model):
+
+| Unit size | Model, share of units | TWIGS, share of units | Model, share of acres | TWIGS, share of acres |
+|---|---|---|---|---|
+| < 50 ac | 31% | 34% | 2% | 2% |
+| 50–200 ac | 33% | 34% | 10% | 6% |
+| 201–800 ac | 25% | 16% | 28% | 11% |
+| 801–2,000 ac | 8% | 9% | 26% | 21% |
+| > 2,000 ac | 3.5% | 8% | 34% | 60% |
+
+Unit counts match well. Large units are under-predicted, because pools stop at subfireshed boundaries (~25,000 ac). Many Forest Service pools hold too little treatable land for a 4,000–8,000 ac unit, while real large units such as Indian Peaks span several subfiresheds.
+
+**Gila National Forest.** Gila burns are larger (median 380 ac against 78 ac elsewhere; 84% of Gila acres are in units > 2,000 ac). Checks so far:
+- *Real, not a recording artifact:* half of the TWIGS units ≥ 1,000 ac have an MTBS burn-severity perimeter, and MTBS acres match TWIGS acres (median ratio 1.01 for the Gila, 0.99 elsewhere). Exceptions are Eckleberger (TWIGS 17,128 ac, MTBS 3,430 ac) and L-T West.
+- *Not misclassified wildfire:* see [TWIGS cleaning](#known-discrepancies-between-modelled-and-observed-burning).
+- *Not explained by measured physical conditions:* regressing log unit size on subfireshed fuel type, slope variability, WUI share, road distance, flame length, treatable patch size, recent wildfire extent and Potential Control Location (PCL) suitability leaves Gila units 3–5 times larger than expected (R² ≤ 0.2). Most variation in unit size is within subfiresheds.
+- *PCL does mark real unit edges:* median PCL is 23 on TWIGS edges against 17 inside and outside, and there is no difference for the same polygons shifted 2 km. But the signal is mostly roads, and it is much stronger for units burned since 2016, consistent with recent Rx burns appearing in PCL as control lines. PCL is therefore not used in the model.
+
+The model applies one statewide distribution, so it under-predicts the Gila's large units and spreads part of that tail over other forests.
+
 ### Downstream stubs
 In `R/downstream_stubs.R` and `R/state_rollup.R`, with **placeholder** parameters in `config/downstream_params.yml`:
-- **Unit size:** treatable area is cut into contiguous patches sharing a subfireshed and a landowner class (`R/patches.R`), then each patch's WUI and non-WUI acres are split into equal burn units under the size caps (WUI ≤ 441 ac; non-WUI ≤ `nonwui_split_ac`, default 1,000 ac). This is calibrated against past NM burns from TWIGS. Patch totals are checked against the LANDFIRE per-subfireshed totals. The complexity split now comes from the [complexity model](#unit-complexity): each patch's WUI and non-WUI acres carry their own low/medium/high shares (the placeholder `complexity_share` remains only as a fallback).
+- **Unit size:** a size distribution fitted to TWIGS, not mapped units (see [Unit size distribution](#unit-size-distribution)). Patch totals are checked against the LANDFIRE per-subfireshed totals. The earlier equal-split rule remains as `unit_size.method: equal`. The complexity split now comes from the [complexity model](#unit-complexity): each patch's WUI and non-WUI acres carry their own low/medium/high shares (the placeholder `complexity_share` remains only as a fallback).
 - **Firing method:**
   - Units > 1,000 ac use helicopter ignition, which halves hand-firing time.
   - Drones are used for ≥ 200 ac units of low/medium complexity, but not where heavy fuels make up ≥ 50% of the unit.
@@ -287,7 +314,7 @@ The full report is in [`docs/report.md`](docs/report.md).
 | Annual planned-Rx need (AFN) | ~420,000 ac/yr; median MFRI_eff 13 yr; median BFN 4.8 ac/burn day |
 | Share of need in WUI | 42% statewide (41% of treatable area); per unit median 34%, IQR 4–72%, ranging 0–100% |
 | Annual need by landowner (PAD-US 4.1 + BIA tribal) | Federal 51% (USFS 176k, BLM 32k ac/yr), Tribal 22% (~92k ac/yr; 0.95M treatable ac), Private 23% (~97k ac/yr), State/Local 4% |
-| Burn units / yr | ~64,000 unit-burns from ~55,000 treatable patches |
+| Burn units / yr | ~4,300 unit-burns/yr, firing ~764,000 gross acres to treat 420,000 treatable acres; median unit 286 gross ac (weighted by acres of need); 38% of unit-burns < 50 ac, 1% > 2,000 ac |
 | Treatable fuels | Grass or grass-shrub models are the dominant fuel model for ~55% of treatable area, by patch (GR2 28%, GS2 20%, GR1 5%, GS1 2%); timber-understory TU5 21%, timber litter TL8 14% |
 | Rate of spread, live scenario L2 (area-weighted) | cool 0.8 chains/hr (flames 1.0 ft); hot 53.6 chains/hr (flames 7.5 ft); mid-point about 17 chains/hr (flames about 4.4 ft, by patch modal fuel on flat ground) |
 | Flame length under hot conditions (L2) | 16% of treatable area 0-4 ft, 46% 4-8 ft, 38% > 8 ft; under cool conditions all < 4 ft |
@@ -321,7 +348,7 @@ Share of treatable-cell days within each threshold (5 sample years): 10-hr FM 37
 
 | Stage | Status | Notes |
 |---|---|---|
-| Scaffolding (renv, targets, testthat) | Implemented | 380 test expectations |
+| Scaffolding (renv, targets, testthat) | Implemented | 397 test expectations |
 | Swain ST1 thresholds → config | Implemented | verified against extracted ST1 |
 | Study area + subfiresheds | Implemented | |
 | gridMET sourcing | Implemented | OPeNDAP via ncdf4 (climateR not needed) |
@@ -333,7 +360,7 @@ Share of treatable-cell days within each threshold (5 sample years): 10-hr FM 37
 | Predictability and synchrony | Implemented | |
 | Full 1979–2025 run | Done | see docs/run_notes.md |
 | Annual Rx target (AFN/BFN) | Implemented | |
-| Unit size + landowner from patches | Implemented | PAD-US 4.1 + BIA tribal owners; equal-split units; TWIGS comparison |
+| Unit size + landowner from patches | Implemented | PAD-US 4.1 + BIA tribal owners; lognormal unit sizes fitted to TWIGS; large units under-predicted |
 | Rate of spread + flame length (Rothermel) | Implemented | aspatial lookup joined to FBFM40 and slope; validated against published tables; live moisture L2 |
 | Modelled vs observed burn timing (TWIGS) | Implemented, **discrepancy logged** | modelled burn days are concentrated in months where little burning happens |
 | Unit complexity (NWCG PMS 424 elements, OSM roads) | Implemented | block-scale approximation; cutoffs provisional; no aspect |
@@ -370,6 +397,7 @@ Candidate fixes, none yet applied: a monsoon or green-up screen on the burn-day 
 - BPS fire regime group can vary by map zone for the same BPS_CODE. The crosswalk makes one decision per BPS_CODE; aspen (I-C/IV-B) and mesic mixed conifer (I-C/III-A) are included everywhere.
 - This is a planned-Rx estimate only. Designated wilderness is excluded, and fire need met by managed wildfire isn't counted. Wilderness Study Areas aren't excluded.
 - WUI uses the broad CWiRRZ definition (anything within 2,400 m of buildings), so it includes much dry forest near scattered structures. WUI is applied to unit sizes and complexity, not to patch delineation.
+- Unit sizes come from one lognormal fitted to Forest Service burns only (TWIGS has no other NM agencies) and are applied to all owners. Large units are under-predicted (34% of acres in units > 2,000 ac against 60% in TWIGS), most of all on the Gila, whose larger units are real (MTBS) but not explained by any physical layer tested. The 55% treatable share of gross unit area is a single statewide value.
 - Complexity is computed on ~2 km blocks, not on delineated burn units, so it is an approximation of unit complexity. Aspect is not used. OpenStreetMap coverage of unmapped two-tracks is uneven in remote areas, which would overstate access difficulty there. The cutoffs are recommendations from the NM distributions, not calibrated to real burn plans. Under the `max` rule most acres rate High (73%, mid scenario).
 - The minimum-patch filter uses GDAL sieve (see run notes). Patches crossing LANDFIRE tile seams are handled on the mosaic.
 - Rate of spread is Rothermel surface **head fire** spread. Prescribed fire is usually ignited as backing, flanking or strip head fires, so this measures fire potential and containment demand, not how fast a firing crew lays down fire. It ignores crown fire and spotting, and assumes wind blows upslope.
@@ -388,6 +416,8 @@ Candidate fixes, none yet applied: a monsoon or green-up screen on the burn-day 
 | Fireshed Registry 4th ed. (Evers et al. 2025), RDS-2020-0054-4 | https://doi.org/10.2737/RDS-2020-0054-4 |
 | Community Wildfire Risk Reduction Zones (Dillon et al. 2024), RDS-2024-0030 | https://doi.org/10.2737/RDS-2024-0030 |
 | PAD-US 4.1 Fee ownership (USGS GAP) | https://doi.org/10.5066/P96WBCHS |
+| MTBS burned area boundaries (used to check TWIGS large units) | https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_MTBS_01/MapServer/63 |
+| Potential Control Location suitability 2026, RMRS (tested, not used in the model) | https://research.fs.usda.gov/rmrs/products/dataandtools/potential-control-location-suitability-model |
 | BIA American Indian and Alaska Native Land Area Representations (AIAN-LAR) | https://biamaps.geoplatform.gov/server/rest/services/DivLTR/BIA_AIAN_National_LAR/FeatureServer/0 |
 | TWIGS Treatment Index (past burns, NM) | https://gis.reshapewildfire.org/arcgis/rest/services/Hosted/Treatment_Index_View/FeatureServer/0 |
 | Designated wilderness (National Wilderness Preservation System, wilderness.net, Nov 2024) | https://www.wilderness.net/GIS/Wilderness_Areas.zip |

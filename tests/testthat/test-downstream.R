@@ -53,7 +53,7 @@ test_that("firing rules", {
   expect_equal(firing_days(1500, "heli", fp), 1500 / fp$acres_per_day$hand * 0.5)
   expect_equal(firing_days(10, "hand", fp), 1)               # at least one day
   m <- firing_matrix(params)
-  expect_equal(nrow(m), 7 * 3)
+  expect_equal(nrow(m), length(params$size_bins) * 3)
   expect_true(all(m$firing_method[m$unit_ac > 1000] == "heli"))
 })
 

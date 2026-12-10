@@ -188,7 +188,9 @@ list(
   tar_target(patch_check, check_patches(patches, project_stats)),
   tar_target(cx_combo, paste(cfg_complexity$scenario, cfg_complexity$rule, sep = "_")),
   tar_target(cx_class_acres, complexity_class_acres(patches)),
-  tar_target(burn_units, { force(patch_check); build_burn_units(patches, params, combo = cx_combo) },
+  tar_target(unit_size_fit, fit_unit_size(twigs)),
+  tar_target(burn_units, { force(patch_check)
+                           build_burn_units(patches, params, combo = cx_combo, size_fit = unit_size_fit) },
              format = "parquet"),
   tar_target(unit_sizes, unit_size_distribution(burn_units)),
   tar_target(twigs_raw, fetch_twigs_burns(cfg_twigs)),
@@ -258,6 +260,7 @@ list(
       write_table_csv(thresholds, d, "thresholds_applied.csv"),
       write_table_csv(unit_sizes, d, "burn_unit_size_distribution.csv"),
       write_table_csv(size_compare, d, "unit_size_vs_twigs_usfs.csv"),
+      write_table_csv(as.data.frame(unit_size_fit), d, "unit_size_lognormal_fit.csv"),
       write_table_csv(fb_lookup, d, "rate_of_spread_lookup.csv"),
       write_table_csv(flame_classes, d, "flame_length_class_acres.csv"),
       write_table_csv(cx_element_summary, d, "complexity_element_ratings.csv"),

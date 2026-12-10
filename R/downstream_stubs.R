@@ -22,17 +22,20 @@ unit_size_complexity <- function(burn_units, params) {
   } else matrix(NA_real_, n, 3)
   bad <- !is.finite(rowSums(S))
   if (any(bad)) S[bad, ] <- matrix(rep(cs, each = sum(bad)), ncol = 3)
+  if (!"treat_frac" %in% names(bu)) bu$treat_frac <- 1
   bu$w <- bu$afn_ac * bu$unit_ac           # for acre-weighted mean unit size
+  bu$wf <- bu$afn_ac * bu$treat_frac
   bu$a_low <- bu$afn_ac * S[, 1]; bu$a_med <- bu$afn_ac * S[, 2]; bu$a_high <- bu$afn_ac * S[, 3]
-  g <- stats::aggregate(cbind(afn_ac, w, a_low, a_med, a_high) ~
+  g <- stats::aggregate(cbind(afn_ac, w, wf, a_low, a_med, a_high) ~
                           project_id + owner_group + wui + size_bin, bu, sum)
   g$unit_ac <- g$w / g$afn_ac
+  g$treat_frac <- g$wf / g$afn_ac
   g$size_bin <- as.character(g$size_bin)
   acres <- list(low = g$a_low, medium = g$a_med, high = g$a_high)
   rows <- lapply(names(acres), function(cx) {
     data.frame(project_id = g$project_id, owner_group = g$owner_group, wui = g$wui,
                complexity = cx, size_bin = g$size_bin, unit_ac = g$unit_ac,
-               acres = acres[[cx]], n_units = acres[[cx]] / g$unit_ac,
+               acres = acres[[cx]], n_units = acres[[cx]] / (g$unit_ac * g$treat_frac),
                stringsAsFactors = FALSE)
   })
   out <- do.call(rbind, rows)
