@@ -31,8 +31,14 @@ classify_rx <- function(layers, thresholds) {
 
 #' Build threshold layers for one year from cached files (values as matrices
 #' [cell, day]) and classify; writes inrx_{year}.tif (INT1U, NA = 255)
+#'
+#' With `gsi_file` and an enabled `green_cfg`, cell-days whose herbaceous
+#' fuels are green (green-up screen, R/green_up.R) are set out of prescription.
+#' With `vent_file` and an enabled `vent_cfg`, cell-days whose ventilation index
+#' is below the NM SMP "Good" category (R/ventilation.R) are set out too.
 classify_rx_year <- function(year, gm_files, nfdrs_files, waf_file, thresholds,
-                             wind_cfg, out_dir) {
+                             wind_cfg, out_dir, gsi_file = NULL, green_cfg = NULL,
+                             vent_file = NULL, vent_cfg = NULL) {
   ensure_dir(out_dir)
   f <- file.path(out_dir, sprintf("inrx_%d.tif", year))
   ref <- terra::rast(gm_files$tmmx)
@@ -50,6 +56,18 @@ classify_rx_year <- function(year, gm_files, nfdrs_files, waf_file, thresholds,
     L$midflame <- midflame_from_config(v(gm_files$vs), waf, wind_cfg)
   }
   cls <- classify_rx(L, thresholds)
+  if (!is.null(gsi_file) && isTRUE(green_cfg$enabled)) {
+    g <- terra::rast(gsi_file)
+    if (terra::nlyr(g) != ncol(cls)) stop("GSI file ", gsi_file, " has the wrong number of days")
+    cls <- apply_green_screen(cls, v(gsi_file), green_cfg)
+  }
+  if (!is.null(vent_file) && isTRUE(vent_cfg$enabled)) {
+    vt <- terra::rast(vent_file)
+    if (terra::nlyr(vt) != ncol(cls) || !terra::compareGeom(vt, ref, stopOnError = FALSE)) {
+      stop("ventilation file ", vent_file, " does not match the gridMET grid / days")
+    }
+    cls <- apply_ventilation_screen(cls, v(vent_file), vent_cfg)
+  }
   r <- terra::rast(ref)
   terra::values(r) <- cls
   names(r) <- names(ref)

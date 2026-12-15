@@ -65,10 +65,10 @@ build_wui_class_raster <- function(wui_cfg, treat_file, out_file, tmp_dir) {
 
 #' Flame length (ft) for ALL cells with a burnable fuel model, mid and hot
 #' scenarios (not only treatable cells), for the surrounding-fuels element
-rx_flame_all_raster <- function(fuels_vrt, band_names, lookup, fb_cfg, out_file) {
+rx_flame_all_raster <- function(fuels_vrt, band_names, lookup, fb_cfg, out_file,
+                                live = fb_cfg$live_default) {
   ensure_dir(dirname(out_file))
   fu <- terra::rast(fuels_vrt); names(fu) <- band_names
-  live <- fb_cfg$live_default
   tabs <- list(fl_mid = fb_table(lookup, "mid", live, "flame_ft"),
                fl_hot = fb_table(lookup, "hot", live, "flame_ft"))
   fun <- function(f, s) {

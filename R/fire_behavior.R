@@ -10,7 +10,7 @@ slope_deg_to_pct <- function(deg) tan(deg * pi / 180) * 100
 #' (chains/hr and feet), for the configured live-moisture scenario. Cells
 #' that are not treatable, or whose fuel model cannot carry fire, are NA.
 rx_fire_behavior_raster <- function(fuels_vrt, band_names, treat_file, lookup,
-                                    fb_cfg, out_file) {
+                                    fb_cfg, out_file, live = fb_cfg$live_default) {
   ensure_dir(dirname(out_file))
   fu <- terra::rast(fuels_vrt)
   names(fu) <- band_names
@@ -18,7 +18,6 @@ rx_fire_behavior_raster <- function(fuels_vrt, band_names, treat_file, lookup,
   if (!terra::compareGeom(treat, fu, stopOnError = FALSE)) {
     stop("treatable mask and fuels mosaic are on different grids")
   }
-  live <- fb_cfg$live_default
   tabs <- list(
     ros_cool = fb_table(lookup, "cool", live, "ros_chhr"),
     ros_hot = fb_table(lookup, "hot", live, "ros_chhr"),

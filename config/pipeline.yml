@@ -33,6 +33,42 @@ gridmet:
   vars: ["tmmx", "rmin", "vs", "fm100", "fm1000", "srad"]
   cache_dir: "data/raw/gridmet"
 
+# Green-up screen (R/green_up.R). Growing Season Index (GSI; Jolly et al.
+# 2005): trailing mean of iTmin x iVPD x iPhoto, each a linear 0-1 ramp. Live
+# fuel moisture from GSI as in NFDRS 2016: dormant minimum below green-up
+# (GSI 0.5), rising linearly to the maximum at GSI 1. Cell-days with
+# herbaceous moisture >= max_herb_lfm (120% = Scott & Burgan L4, uncured) are
+# out of prescription. Removes the monsoon burn days the dead-fuel thresholds
+# alone allow (see README "Green-up screen").
+green_up:
+  enabled: true
+  vars: ["tmmn", "vpd"]       # gridMET variables, fetched into gridmet.cache_dir
+  window_days: 21
+  tmin_c: [-2, 5]             # iTmin: 0 at -2 C, 1 at 5 C
+  vpd_kpa: [0.9, 4.1]         # iVPD: 1 at 0.9 kPa, 0 at 4.1 kPa
+  daylength_h: [10, 11]       # iPhoto: 0 at 10 h, 1 at 11 h
+  greenup_gsi: 0.5
+  herb_lfm: {min: 30, max: 250}
+  woody_lfm: {min: 60, max: 200}
+  max_herb_lfm: 120
+  out_dir: "data/processed/green_up"
+
+# Ventilation (smoke dispersion) screen (R/ventilation.R). New Mexico Smoke
+# Management Program, Appendix E (SMP II): burning allowed only when the
+# ventilation index (mixing height ft x transport wind kt) is "Good" or better,
+# >= 60,000 knot-feet; transport wind = mean of surface and ridgetop (~10,000
+# ft MSL) wind. NWS forecasts are not archived on a grid, so the index comes
+# from NARR (32 km): PBL height and mean of 10 m and 700 hPa wind at 21 UTC
+# (14:00 MST). Other states: replace min_vi_kt_ft with that state's rule.
+ventilation:
+  enabled: true
+  base_url: "https://psl.noaa.gov/thredds/dodsC/Datasets/NARR/"
+  hour_utc: 21
+  ridgetop_hpa: 700
+  min_vi_kt_ft: 60000
+  cache_dir: "data/raw/narr"
+  out_dir: "data/processed/ventilation"
+
 # NFDRS 1-hr / 10-hr fuel moisture (Cohen & Deeming 1985)
 nfdrs:
   # Fuel-level temperature/RH adjustment for state of weather (cloudiness).
@@ -148,6 +184,10 @@ fire_behavior:
   # to mostly cured; see README "Why L2 live fuel moisture". L1 suits fall and
   # winter, L4 only the monsoon.
   live_default: "L2"
+  # "fixed": use live_default. "seasonal": herbaceous / woody moisture on the
+  # modelled burn days, from the green-up model (green_up below), weighted by
+  # annual need; added to the lookup as live scenario "seasonal".
+  live_mode: "fixed"
   out_dir: "data/processed/fire_behavior"
 
 # Burn unit complexity model (NWCG PMS 424 logic: elements rated low /

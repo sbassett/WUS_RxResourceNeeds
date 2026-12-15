@@ -12,6 +12,7 @@ gridmet_ranges <- list(
   srad = c(0, 450),                        # W/m2
   pr = c(0, 600),                          # mm
   fm100 = c(0, 60), fm1000 = c(0, 60),     # %
+  vpd = c(0, 15),                          # kPa
   erc = c(0, 200)
 )
 
